@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.4.1] - 2026-11-28
+
+### Bug Fixes
+- **Pressure watcher refresh**: Schedule `self.async_request_refresh()` via `self.hass.async_create_task(...)` inside `_on_pressure_state_change` so that recovering a pressure sensor from `unavailable` triggers an immediate forecast refresh without raising a `RuntimeWarning` (`coroutine 'DataUpdateCoordinator.async_request_refresh' was never awaited`).
+
 ## [2.3.2] - 2026-11-17
 
 ### Complete 21-Locale Card Localization

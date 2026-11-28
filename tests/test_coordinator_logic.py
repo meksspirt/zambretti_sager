@@ -615,12 +615,16 @@ def test_pressure_watcher_callbacks():
         mock_event_unavail.data = {"new_state": MagicMock(state="unavailable")}
         captured_callback(mock_event_unavail)
         assert coord.async_request_refresh.call_count == 0
+        assert mock_hass.async_create_task.call_count == 0
 
-        # Simulate event with valid state -> calls async_request_refresh directly
+        # Simulate event with valid state -> schedules async_request_refresh via hass.async_create_task
         mock_event_valid = MagicMock()
         mock_event_valid.data = {"new_state": MagicMock(state="1013.25")}
         captured_callback(mock_event_valid)
         assert coord.async_request_refresh.call_count == 1
+        mock_hass.async_create_task.assert_called_once_with(
+            coord.async_request_refresh.return_value
+        )
 
         # Stop watcher
         coord._stop_pressure_watcher()
