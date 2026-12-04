@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from homeassistant.components.weather import (
     Forecast,
@@ -83,6 +83,7 @@ class ZambrettiWeather(ZambrettiEntity, WeatherEntity):
         state: str | None,
         *,
         is_night: bool = False,
+        apply_local_cloud: bool = True,
     ) -> str | None:
         """Map a Zambretti state to a Home Assistant weather condition."""
         d = self.data
@@ -90,7 +91,7 @@ class ZambrettiWeather(ZambrettiEntity, WeatherEntity):
             return None
         cond = ZAMBRETTI_TO_CONDITION.get(state)
         if cond == "sunny" and is_night:
-            return "clear-night"
+            cond = "clear-night"
         if cond in ("rainy", "lightning-rainy") and d.temperature_available:
             if d.temperature <= 1.0 or (
                 d.snow_probability is not None and d.snow_probability >= 60
@@ -104,6 +105,16 @@ class ZambrettiWeather(ZambrettiEntity, WeatherEntity):
             and d.fog_probability >= 70
         ):
             return "fog"
+        if (
+            apply_local_cloud
+            and cond in ("sunny", "clear-night")
+            and d.humidity is not None
+            and d.cloud_base is not None
+        ):
+            if d.humidity >= 85.0 and d.cloud_base <= 400:
+                return "cloudy"
+            if d.humidity >= 75.0 and d.cloud_base <= 700:
+                return "partlycloudy"
         return cond
 
     @property
@@ -187,6 +198,36 @@ class ZambrettiWeather(ZambrettiEntity, WeatherEntity):
             ]
         )
 
+    def _is_night_at(self, target_dt: datetime, now: datetime) -> bool:
+        """Estimate whether ``target_dt`` falls at night using sun.sun rising/setting times."""
+        hass = getattr(self, "hass", None) or getattr(self.coordinator, "hass", None)
+        sun_state = hass.states.get("sun.sun") if hass is not None else None
+        if not sun_state:
+            return False
+
+        next_rising_raw = sun_state.attributes.get("next_rising")
+        next_setting_raw = sun_state.attributes.get("next_setting")
+        if not isinstance(next_rising_raw, str) or not isinstance(next_setting_raw, str):
+            return False
+
+        try:
+            next_rising = datetime.fromisoformat(next_rising_raw)
+            next_setting = datetime.fromisoformat(next_setting_raw)
+        except (ValueError, TypeError):
+            return False
+
+        if next_rising.tzinfo is None:
+            next_rising = next_rising.replace(tzinfo=UTC)
+        if next_setting.tzinfo is None:
+            next_setting = next_setting.replace(tzinfo=UTC)
+
+        offset_s = (target_dt - now).total_seconds() % 86400.0
+        t_mod = now + timedelta(seconds=offset_s)
+
+        if next_setting < next_rising:
+            return next_setting <= t_mod < next_rising
+        return t_mod < next_rising or t_mod >= next_setting
+
     def _build_forecast(
         self, forecast_defs: list[tuple[int, str | None, float | None]]
     ) -> list[Forecast] | None:
@@ -199,8 +240,13 @@ class ZambrettiWeather(ZambrettiEntity, WeatherEntity):
         items: list[Forecast] = []
 
         for hours, state, p_pred in forecast_defs:
-            cond = self._resolve_condition(state, is_night=False)
-            forecast_time = (now + timedelta(hours=hours)).isoformat()
+            forecast_dt = now + timedelta(hours=hours)
+            cond = self._resolve_condition(
+                state,
+                is_night=self._is_night_at(forecast_dt, now),
+                apply_local_cloud=False,
+            )
+            forecast_time = forecast_dt.isoformat()
 
             precip_prob = d.precip_probability
             if p_pred is not None and d.p_now is not None:

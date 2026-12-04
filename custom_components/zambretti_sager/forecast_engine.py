@@ -83,6 +83,12 @@ class ForecastData:
     seasonal_factor: float = 1.0  # Calibrated seasonal adjustment multiplier
     precip_bias: float = 0.0  # Calibrated precipitation probability offset (%)
     pressure_bias: float = 0.0  # Calibrated 24h pressure offset (hPa)
+    mae_6h: float | None = None  # Mean absolute pressure error at +6h (hPa)
+    mae_12h: float | None = None  # Mean absolute pressure error at +12h (hPa)
+    mae_24h: float | None = None  # Mean absolute pressure error at +24h (hPa)
+    skill_score_24h: float | None = None  # 24h pressure MAE skill vs persistence (%)
+    rain_accuracy: int | None = None  # Verified precipitation hit rate (0-100%)
+    rain_brier_score: float | None = None  # Mean squared probability error for rain (0-1)
 
 
 @dataclass(frozen=True)
@@ -108,6 +114,8 @@ class WeatherObservations:
     pressure_age_seconds: float | None = None
     trend_rate_3h: float | None = None
     trend_r2: float | None = None
+    station_baseline: float | None = None
+    previous_confidence: int | None = None
     calibration_damping: float = DAMPING_EXPONENT
     calibration_wind_factor: float = 1.0
     calibration_seasonal_factor: float = 1.0
@@ -180,6 +188,7 @@ class ForecastEngine:
             p_24h=obs.p_24h,
             trend_r2=obs.trend_r2,
             pressure_bias=obs.calibration_pressure_bias,
+            station_baseline=obs.station_baseline,
         )
 
         precip_prob = calculate_precipitation_probability(
@@ -233,6 +242,7 @@ class ForecastEngine:
             sager_state=sager_state,
             trend_r2=obs.trend_r2,
             model_divergence=model_divergence,
+            previous_confidence=obs.previous_confidence,
         )
 
         f6 = extrapolations[6]

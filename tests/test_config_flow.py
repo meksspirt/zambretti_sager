@@ -344,3 +344,18 @@ async def test_options_flow_clears_cached_elevation_on_coordinate_change():
     assert res_changed["type"] == "create_entry"
     assert res_changed["data"]["elevation"] is None
     options_flow.hass.config_entries.async_update_entry.assert_not_called()
+
+
+def test_rain_sensor_selector_allows_precipitation_intensity():
+    """Test RAIN_SENSOR_SELECTOR includes precipitation_intensity for OWM/rate sensors."""
+    from homeassistant.helpers import selector
+
+    config_calls = selector.EntitySelectorConfig.call_args_list
+    rain_configs = [
+        call.kwargs
+        for call in config_calls
+        if isinstance(call.kwargs.get("device_class"), list)
+        and "moisture" in call.kwargs["device_class"]
+    ]
+    assert rain_configs
+    assert "precipitation_intensity" in rain_configs[0]["device_class"]

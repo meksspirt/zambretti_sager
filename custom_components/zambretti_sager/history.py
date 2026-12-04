@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import bisect
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 import datetime
 import logging
 
@@ -20,6 +20,51 @@ BUFFER_MAX_AGE = datetime.timedelta(hours=25)
 # Keep buffer and recorder lookups on the same tolerance so a history point is
 # either accepted or rejected identically regardless of the data source.
 DEFAULT_TOLERANCE = datetime.timedelta(minutes=20)
+MAX_STEP_HOLD = datetime.timedelta(hours=8)
+
+
+def _resolve_pressure_from_points(
+    points: Sequence[tuple[datetime.datetime, float]],
+    target_time: datetime.datetime,
+    tolerance: datetime.timedelta = DEFAULT_TOLERANCE,
+    max_step_hold: datetime.timedelta = MAX_STEP_HOLD,
+) -> float | None:
+    """Resolve pressure at target_time using nearest point within tolerance or bracketed interpolation."""
+    if not points:
+        return None
+
+    idx = bisect.bisect_left(points, target_time, key=lambda x: x[0])
+    best_p: float | None = None
+    best_diff = tolerance
+
+    # Check predecessor (idx - 1)
+    if idx > 0:
+        t_prev, p_prev = points[idx - 1]
+        diff_prev = abs(t_prev - target_time)
+        if diff_prev <= best_diff:
+            best_diff = diff_prev
+            best_p = p_prev
+
+    # Check candidate at insertion point (idx)
+    if idx < len(points):
+        t_next, p_next = points[idx]
+        diff_next = abs(t_next - target_time)
+        if diff_next <= best_diff:
+            best_p = p_next
+
+    if best_p is not None:
+        return best_p
+
+    # Bracketed linear interpolation / step-hold across quiet intervals
+    if 0 < idx < len(points):
+        t_prev, p_prev = points[idx - 1]
+        t_next, p_next = points[idx]
+        gap = t_next - t_prev
+        if gap <= max_step_hold and gap.total_seconds() > 0:
+            frac = (target_time - t_prev).total_seconds() / gap.total_seconds()
+            return p_prev + frac * (p_next - p_prev)
+
+    return None
 
 
 class PressureHistoryBuffer:
@@ -56,31 +101,15 @@ class PressureHistoryBuffer:
         self,
         target_time: datetime.datetime,
         tolerance: datetime.timedelta = DEFAULT_TOLERANCE,
+        max_step_hold: datetime.timedelta = MAX_STEP_HOLD,
     ) -> float | None:
-        """Find the pressure reading closest to target_time within tolerance using binary search."""
-        if not self._buffer:
-            return None
-
-        idx = bisect.bisect_left(self._buffer, target_time, key=lambda x: x[0])
-        best_p: float | None = None
-        best_diff = tolerance
-
-        # Check predecessor (idx - 1)
-        if idx > 0:
-            t_prev, p_prev = self._buffer[idx - 1]
-            diff_prev = abs(t_prev - target_time)
-            if diff_prev <= best_diff:
-                best_diff = diff_prev
-                best_p = p_prev
-
-        # Check candidate at insertion point (idx)
-        if idx < len(self._buffer):
-            t_next, p_next = self._buffer[idx]
-            diff_next = abs(t_next - target_time)
-            if diff_next <= best_diff:
-                best_p = p_next
-
-        return best_p
+        """Find the pressure reading closest to target_time within tolerance or interpolate across quiet gaps."""
+        return _resolve_pressure_from_points(
+            self._buffer,
+            target_time,
+            tolerance=tolerance,
+            max_step_hold=max_step_hold,
+        )
 
     def clear(self) -> None:
         """Clear all entries from the buffer."""
@@ -152,12 +181,13 @@ async def async_get_history_pressures_batch_from_recorder(
     window_minutes: int = 20,
     pressure_corrector: Callable[[float], float] | None = None,
     buffer: PressureHistoryBuffer | None = None,
+    raw_buffer: PressureHistoryBuffer | None = None,
 ) -> dict[int, float | None]:
     """Query recorder for pressure readings across multiple hours in a single batch query.
 
     Eliminates N+1 database queries by retrieving states over the full requested span
     in one SQL statement, then resolving the closest timestamp for each hour in memory.
-    Optionally feeds retrieved points into the memory buffer.
+    Optionally feeds retrieved points into the memory buffers.
     """
     if not hours_list:
         return {}
@@ -190,6 +220,8 @@ async def async_get_history_pressures_batch_from_recorder(
                     raw_p = parse_pressure_hpa_from_history(state)
                     p = pressure_corrector(raw_p) if pressure_corrector else raw_p
                     points.append((t, p))
+                    if raw_buffer is not None:
+                        raw_buffer.append(t, raw_p)
                     if buffer is not None:
                         buffer.append(t, p)
                 except (ValueError, TypeError):
@@ -197,26 +229,12 @@ async def async_get_history_pressures_batch_from_recorder(
 
             # In-memory resolution for each requested hour using binary search
             if points:
+                points.sort(key=lambda x: x[0])
                 for h in hours_list:
                     target_time = now - datetime.timedelta(hours=h)
-                    idx = bisect.bisect_left(points, target_time, key=lambda x: x[0])
-                    best_p: float | None = None
-                    best_diff = window
-
-                    if idx > 0:
-                        t_prev, p_prev = points[idx - 1]
-                        diff_prev = abs(t_prev - target_time)
-                        if diff_prev <= best_diff:
-                            best_diff = diff_prev
-                            best_p = p_prev
-
-                    if idx < len(points):
-                        t_next, p_next = points[idx]
-                        diff_next = abs(t_next - target_time)
-                        if diff_next <= best_diff:
-                            best_p = p_next
-
-                    results[h] = best_p
+                    results[h] = _resolve_pressure_from_points(
+                        points, target_time, tolerance=window
+                    )
     except Exception:
         _LOGGER.exception(
             "Error fetching batch pressure history from recorder for %s (hours: %s)",

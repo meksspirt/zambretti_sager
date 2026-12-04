@@ -1111,3 +1111,180 @@ async def test_async_create_coordinator_re_resolves_legacy_zero_elevation():
     assert coord.altitude == 179.0
     assert mock_resolve.call_args.kwargs["configured_elevation"] is None
     mock_hass.config_entries.async_update_entry.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_coordinator_skips_unnecessary_buffer_rebuild_and_preserves_raw_fallback():
+    """Test _history_buffer is not cleared when MSLP is off or delta temp < 0.5°C."""
+    from unittest.mock import AsyncMock
+
+    mock_hass = MagicMock()
+    mock_entry = MagicMock()
+    mock_entry.entry_id = "test"
+    mock_entry.data = {"pressure_sensor": "sensor.pressure", "use_sea_level_correction": False}
+    mock_entry.options = {}
+
+    coord = ZambrettiSagerCoordinator(mock_hass, mock_entry, altitude=100.0)
+    coord._history_warmed = True
+    now = datetime.datetime.now(datetime.UTC)
+    coord._raw_history_buffer.append(now - datetime.timedelta(hours=3), 1020.0)
+    coord._history_buffer.append(now - datetime.timedelta(hours=3), 1020.0)
+
+    pressure_state = MagicMock(
+        entity_id="sensor.pressure",
+        state="1021.0",
+        attributes={"unit_of_measurement": "hPa"},
+        last_updated=now,
+    )
+    mock_hass.states.get.side_effect = lambda eid: (
+        pressure_state if eid == "sensor.pressure" else None
+    )
+
+    with patch.object(coord._history_buffer, "clear", wraps=coord._history_buffer.clear) as mock_clear:
+        data = await coord._async_update_data()
+        assert data.available is True
+        assert mock_clear.call_count == 0
+
+    # Recorder fallback forwards raw_buffer alongside buffer
+    mock_batch = AsyncMock(return_value={3: 1020.0, 6: 1019.0, 12: 1018.0, 24: 1017.0})
+    coord._last_history_fallback = None
+    with patch(
+        "custom_components.zambretti_sager.coordinator.async_get_history_pressures_batch_from_recorder",
+        mock_batch,
+    ):
+        await coord._fetch_history_pressures(now)
+        assert mock_batch.call_args.kwargs["raw_buffer"] is coord._raw_history_buffer
+
+
+def test_coordinator_pressure_age_prefers_last_reported():
+    """Test _pressure_age_seconds prefers last_reported and falls back to last_updated."""
+    mock_hass = MagicMock()
+    mock_entry = MagicMock()
+    mock_entry.entry_id = "test"
+    mock_entry.data = {"pressure_sensor": "sensor.p"}
+    mock_entry.options = {}
+    coord = ZambrettiSagerCoordinator(mock_hass, mock_entry, altitude=0.0)
+
+    now = datetime.datetime(2026, 9, 21, 14, 0, tzinfo=datetime.UTC)
+    reported_state = MagicMock(
+        last_reported=now - datetime.timedelta(seconds=30),
+        last_updated=now - datetime.timedelta(hours=3),
+    )
+    assert coord._pressure_age_seconds(reported_state, now) == 30.0
+
+    fallback_state = MagicMock(
+        last_reported=None,
+        last_updated=now - datetime.timedelta(seconds=120),
+    )
+    assert coord._pressure_age_seconds(fallback_state, now) == 120.0
+
+
+@pytest.mark.asyncio
+async def test_coordinator_unavailable_grace_period():
+    """Test brief pressure sensor outages retain last valid ForecastData for 15 minutes."""
+    from custom_components.zambretti_sager.coordinator import PRESSURE_UNAVAILABLE_GRACE
+
+    mock_hass = MagicMock()
+    mock_entry = MagicMock()
+    mock_entry.entry_id = "test"
+    mock_entry.data = {"pressure_sensor": "sensor.p"}
+    mock_entry.options = {}
+
+    coord = ZambrettiSagerCoordinator(mock_hass, mock_entry, altitude=0.0)
+    coord._history_warmed = True
+    cached = ForecastData(available=True, p_now=1020.0, zambretti_state="fine_weather")
+    coord.data = cached
+
+    t0 = datetime.datetime(2026, 9, 21, 14, 0, tzinfo=datetime.UTC)
+    mock_hass.states.get.return_value = MagicMock(state="unavailable")
+
+    with patch(
+        "custom_components.zambretti_sager.coordinator.dt_util.utcnow",
+        side_effect=[
+            t0,
+            t0 + datetime.timedelta(minutes=10),
+            t0 + PRESSURE_UNAVAILABLE_GRACE + datetime.timedelta(seconds=1),
+        ],
+    ):
+        # At t0 and t0+10m (< 15m): retains cached snapshot
+        res1 = await coord._async_update_data()
+        res2 = await coord._async_update_data()
+        assert res1 is cached
+        assert res2 is cached
+        assert coord._unsub_state_listener is not None
+
+        # Past grace period (>= 15m): marks unavailable
+        res3 = await coord._async_update_data()
+        assert res3.available is False
+
+    # Recovery clears outage timer
+    mock_hass.states.get.side_effect = lambda eid: (
+        MagicMock(entity_id="sensor.p", state="1020.0", attributes={"unit_of_measurement": "hPa"})
+        if eid == "sensor.p"
+        else None
+    )
+    recovered = await coord._async_update_data()
+    assert recovered.available is True
+    assert coord._pressure_unavailable_since is None
+
+
+def test_coordinator_get_rain_string_precipitation_kind_and_intensity():
+    """Test _get_rain handles OWM precipitation_kind strings and precipitation_intensity."""
+    mock_hass = MagicMock()
+    mock_entry = MagicMock()
+    mock_entry.entry_id = "test"
+    mock_entry.data = {"pressure_sensor": "sensor.p", "rain_sensor": "sensor.owm_precip_kind"}
+    mock_entry.options = {}
+
+    coord = ZambrettiSagerCoordinator(mock_hass, mock_entry, altitude=0.0)
+
+    for state, expected in (
+        ("None", False),
+        ("clear", False),
+        ("no_rain", False),
+        ("Rain", True),
+        ("Snow", True),
+        ("Rain and Snow", True),
+        ("Drizzle", True),
+        ("unknown", None),
+        ("unavailable", None),
+    ):
+        mock_hass.states.get.return_value = MagicMock(state=state, attributes={})
+        assert coord._get_rain() is expected
+
+    # Numerical precipitation_intensity (mm/h)
+    mock_hass.states.get.return_value = MagicMock(
+        state="0",
+        attributes={"device_class": "precipitation_intensity", "unit_of_measurement": "mm/h"},
+    )
+    assert coord._get_rain() is False
+    mock_hass.states.get.return_value = MagicMock(
+        state="0.4",
+        attributes={"device_class": "precipitation_intensity", "unit_of_measurement": "mm/h"},
+    )
+    assert coord._get_rain() is True
+
+
+def test_coordinator_wind_speed_fallback_never_parses_wind_direction_degrees():
+    """Test fallback to wind_id reads only wind_speed/speed attributes, never direction state."""
+    mock_hass = MagicMock()
+    mock_entry = MagicMock()
+    mock_entry.entry_id = "test"
+    mock_entry.data = {"pressure_sensor": "sensor.p", "wind_sensor": "sensor.wind_dir"}
+    mock_entry.options = {}
+
+    coord = ZambrettiSagerCoordinator(mock_hass, mock_entry, altitude=0.0)
+    assert coord.wind_speed_id is None
+
+    # Wind direction sensor reporting 270° with no speed attribute must return None, NOT 270 m/s
+    mock_hass.states.get.return_value = MagicMock(
+        state="270", attributes={"unit_of_measurement": "°"}
+    )
+    assert coord._get_wind_speed() is None
+
+    # Wind sensor that includes a wind_speed attribute should extract it with wind_speed_unit
+    mock_hass.states.get.return_value = MagicMock(
+        state="270",
+        attributes={"unit_of_measurement": "°", "wind_speed": 18.0, "wind_speed_unit": "km/h"},
+    )
+    assert pytest.approx(coord._get_wind_speed()) == 5.0

@@ -75,6 +75,13 @@ async def async_get_config_entry_diagnostics(
             "wind_factor": data.wind_factor,
             "seasonal_factor": data.seasonal_factor,
             "precip_bias": data.precip_bias,
+            "pressure_bias": data.pressure_bias,
+            "mae_6h": data.mae_6h,
+            "mae_12h": data.mae_12h,
+            "mae_24h": data.mae_24h,
+            "skill_score_24h": data.skill_score_24h,
+            "rain_accuracy": data.rain_accuracy,
+            "rain_brier_score": data.rain_brier_score,
             "last_updated": data.last_updated.isoformat() if data.last_updated else None,
         }
 

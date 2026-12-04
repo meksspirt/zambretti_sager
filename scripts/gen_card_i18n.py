@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OVERLAYS = Path(__file__).resolve().parent / "locale_overlays"
-OUT = ROOT / "custom_components" / "zambretti_sager" / "frontend" / "zambretti-card-i18n.js"
+OUT = ROOT / "frontend_src" / "zambretti-card-i18n.js"
 
 PRECIP = {
     "en": "Precip",

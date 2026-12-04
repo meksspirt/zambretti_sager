@@ -126,7 +126,7 @@ async def test_ledger_marks_miss_on_large_pressure_error():
 
 @pytest.mark.asyncio
 async def test_ledger_adaptive_calibration_moves_damping():
-    """Test damping waits for CALIBRATION_MIN_SAMPLES, respects sign, and adapts."""
+    """Test damping waits for CALIBRATION_MIN_SAMPLES and minimizes pressure RMSE."""
     ledger = ForecastLedger(None, "entry", store=FakeStore())
     now = datetime.datetime(2026, 9, 21, 12, 0, tzinfo=datetime.UTC)
     initial = ledger.damping
@@ -145,17 +145,14 @@ async def test_ledger_adaptive_calibration_moves_damping():
     assert ledger.calibration_samples == 3
     assert ledger.damping == pytest.approx(initial + DAMPING_STEP)
 
-    # A much smaller same-sign actual change lowers damping again.
-    t4 = now + datetime.timedelta(days=6)
-    await ledger.async_record(_forecast(issued_pressure=1010.0, predicted_24h=1025.0), t4)
-    await ledger.async_verify(1010.5, "fine_weather", t4 + datetime.timedelta(hours=25))
-    assert ledger.damping == pytest.approx(initial)
-
-    # Opposite-sign trend reversal (predicted +4, actual -8) reduces damping, not increases it.
-    t5 = now + datetime.timedelta(days=8)
-    await ledger.async_record(_forecast(issued_pressure=1010.0, predicted_24h=1014.0), t5)
-    await ledger.async_verify(1002.0, "fine_weather", t5 + datetime.timedelta(hours=25))
-    assert ledger.damping == pytest.approx(initial - DAMPING_STEP)
+    # Multiple samples where actual moved much less than predicted -> RMSE minimization lowers damping.
+    for idx in range(4):
+        t_over = now + datetime.timedelta(days=6 + idx * 2)
+        await ledger.async_record(
+            _forecast(issued_pressure=1010.0, predicted_24h=1025.0), t_over
+        )
+        await ledger.async_verify(1010.5, "fine_weather", t_over + datetime.timedelta(hours=25))
+    assert ledger.damping < initial + DAMPING_STEP
 
 
 @pytest.mark.asyncio
@@ -363,12 +360,12 @@ async def test_ledger_calibrates_wind_seasonal_and_precip_bias():
 
 
 @pytest.mark.asyncio
-async def test_ledger_intermediate_checkpoints_and_directional_hits():
-    """Test intermediate 6h/12h checkpoints, directional trend hits, and volatility scaling."""
+async def test_ledger_intermediate_checkpoints_and_strict_pressure_hits():
+    """Test intermediate 6h/12h MAE tracking and strict pressure hit bounds."""
     ledger = ForecastLedger(None, "entry", store=FakeStore())
     now = datetime.datetime(2026, 9, 21, 12, 0, tzinfo=datetime.UTC)
 
-    # 1. Intermediate 6h/12h checkpoint credit when a front reverses after 12h
+    # 1. Intermediate 6h/12h observations are tracked for MAE even when 24h wave rebounds
     f1 = ForecastData(
         available=True,
         p_now=1000.0,
@@ -386,31 +383,71 @@ async def test_ledger_intermediate_checkpoints_and_directional_hits():
     assert ledger._records[0].p_6h_observed == 997.5
     assert ledger._records[0].p_12h_observed == 995.5
 
-    # Wave rebounds to 1000.5 (+7.5 error vs 993.0, within DIRECTIONAL_HIT_MAX_ERROR=8.0)
+    # Wave rebounds to 1000.5 (+7.5 error vs 993.0): strict hit evaluation rejects 7.5 hPa error
     await ledger.async_verify(1000.5, None, now + datetime.timedelta(hours=25))
-    assert ledger.last_hit == "hit"
+    assert ledger.last_hit == "miss"
+    assert ledger.mae_6h == pytest.approx(0.5)
+    assert ledger.mae_12h == pytest.approx(0.5)
+    assert ledger.mae_24h == pytest.approx(7.5)
 
-    # 2. Directional trend hit when both predicted and actual move strongly in the same direction
+    # 2. Error <= 4.0 hPa counts as a hit
     t2 = now + datetime.timedelta(days=2)
     f2 = _forecast(issued_pressure=1005.0, predicted_24h=1001.0)
     await ledger.async_record(f2, t2)
-    # Actual drops -11 hPa to 994.0 (error -7.0 hPa, same falling direction, <= 8.0 hPa)
-    await ledger.async_verify(994.0, None, t2 + datetime.timedelta(hours=25))
+    await ledger.async_verify(998.0, None, t2 + datetime.timedelta(hours=25))
     assert ledger.last_hit == "hit"
 
-    # 3. Volatility-scaled tolerance allows up to 6.5 hPa during large 10+ hPa swings
+    # 3. Volatility-scaled tolerance allows up to 5.0 hPa during large 16+ hPa swings
     t3 = now + datetime.timedelta(days=4)
-    f3 = _forecast(issued_pressure=1005.0, predicted_24h=1009.0)
+    f3 = _forecast(issued_pressure=1005.0, predicted_24h=1016.0)
     await ledger.async_record(f3, t3)
-    # Actual reverses by -10 hPa to 995.0 -> wait, check 5.5 hPa error on 10 hPa actual swing
-    await ledger.async_verify(1014.5, None, t3 + datetime.timedelta(hours=25))
+    await ledger.async_verify(1020.8, None, t3 + datetime.timedelta(hours=25))
     assert ledger.last_hit == "hit"
+    assert ledger.skill_score_24h is not None
 
-    # 4. Large error (> 8.0 hPa) still counts as miss
-    t4 = now + datetime.timedelta(days=6)
-    await ledger.async_record(_forecast(issued_pressure=1000.0, predicted_24h=992.0), t4)
-    await ledger.async_verify(1005.0, None, t4 + datetime.timedelta(hours=25))
-    assert ledger.last_hit == "miss"
+
+@pytest.mark.asyncio
+async def test_ledger_wind_seasonal_do_not_drift_without_weather_truth():
+    """Test wind_factor and seasonal_factor stay fixed when rain_observed and actual_state are None."""
+    ledger = ForecastLedger(None, "entry", store=FakeStore())
+    now = datetime.datetime(2026, 9, 21, 12, 0, tzinfo=datetime.UTC)
+
+    for idx in range(10):
+        t = now + datetime.timedelta(days=idx * 2)
+        await ledger.async_record(
+            _forecast(issued_pressure=1020.0, predicted_24h=1016.0, precip=20),
+            t,
+            wind_adjustment_sign=1,
+            season_sign=1,
+        )
+        await ledger.async_verify(1023.0, None, t + datetime.timedelta(hours=25), rain=None)
+
+    assert ledger.wind_factor == pytest.approx(1.0)
+    assert ledger.seasonal_factor == pytest.approx(1.0)
+    assert ledger.rain_accuracy is None
+    assert ledger.rain_brier_score is None
+
+
+@pytest.mark.asyncio
+async def test_ledger_rain_accuracy_brier_and_station_baseline():
+    """Test separated rain_accuracy, rain_brier_score, and station_baseline properties."""
+    ledger = ForecastLedger(None, "entry", store=FakeStore())
+    now = datetime.datetime(2026, 9, 21, 12, 0, tzinfo=datetime.UTC)
+
+    samples = [
+        (1020.0, 20, False),  # hit: (0.2 - 0)^2 = 0.04
+        (1024.0, 80, True),  # hit: (0.8 - 1)^2 = 0.04
+        (1026.0, 10, False),  # hit: (0.1 - 0)^2 = 0.01
+        (1030.0, 70, False),  # miss: (0.7 - 0)^2 = 0.49
+    ]
+    for idx, (p, prob, rained) in enumerate(samples):
+        t = now + datetime.timedelta(days=idx * 2)
+        await ledger.async_record(_forecast(issued_pressure=p, predicted_24h=p, precip=prob), t)
+        await ledger.async_verify(p, None, t + datetime.timedelta(hours=25), rain=rained)
+
+    assert ledger.station_baseline == pytest.approx(1025.0)
+    assert ledger.rain_accuracy == 75
+    assert ledger.rain_brier_score == pytest.approx(0.145)
 
 
 @pytest.mark.asyncio

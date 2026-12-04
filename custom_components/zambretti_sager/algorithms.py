@@ -493,37 +493,86 @@ def calculate_barometric_stress(
     return int(round(max(0.0, min(100.0, score))))
 
 
+def _sample_resampled_pressure(
+    entries: Sequence[tuple[datetime.datetime, float]],
+    target: datetime.datetime,
+    max_gap: datetime.timedelta = datetime.timedelta(hours=8),
+) -> float | None:
+    """Interpolate pressure at ``target`` from chronologically sorted ``entries``."""
+    if not entries:
+        return None
+    import bisect
+
+    idx = bisect.bisect_left(entries, target, key=lambda x: x[0])
+    if idx < len(entries) and entries[idx][0] == target:
+        return entries[idx][1]
+    if 0 < idx < len(entries):
+        t0, p0 = entries[idx - 1]
+        t1, p1 = entries[idx]
+        gap = t1 - t0
+        if gap <= max_gap and gap.total_seconds() > 0:
+            frac = (target - t0).total_seconds() / gap.total_seconds()
+            return p0 + frac * (p1 - p0)
+    return None
+
+
 def linear_pressure_trend(
     entries: Sequence[tuple[datetime.datetime, float]],
     now: datetime.datetime,
     hours: int = 6,
+    step_minutes: int = 15,
 ) -> tuple[float | None, float | None]:
-    """Fit a recency-weighted least-squares line to recent pressure samples.
+    """Fit a recency-weighted least-squares line on a uniformly resampled grid.
+
+    Resamples irregular state-change samples onto an even ``step_minutes`` grid
+    so sensor bursts do not bias the slope or amplify 1-hPa quantization noise.
 
     Args:
         entries: Chronologically sorted (timestamp, pressure) pairs.
         now: Reference time.
         hours: Look-back window in hours.
+        step_minutes: Uniform resampling grid spacing in minutes.
 
     Returns:
         Tuple of (slope in hPa per 3 hours, R²). Both are None when fewer than
         three points or less than one hour of data is available.
     """
     cutoff = now - datetime.timedelta(hours=hours)
-    points = [(t, p) for t, p in entries if cutoff <= t <= now]
-    if len(points) < 3:
+    in_window = [(t, p) for t, p in entries if cutoff <= t <= now]
+    if len(in_window) < 3:
         return None, None
 
-    first_ts = points[0][0]
-    span_hours = (points[-1][0] - first_ts).total_seconds() / 3600.0
+    span_hours = (in_window[-1][0] - in_window[0][0]).total_seconds() / 3600.0
     if span_hours < 1.0:
+        return None, None
+
+    grid_end = in_window[-1][0]
+    grid_start = max(cutoff, entries[0][0])
+    if (grid_end - grid_start).total_seconds() < 3600.0:
+        grid_start = in_window[0][0]
+
+    step = datetime.timedelta(minutes=max(1, step_minutes))
+    grid: list[tuple[datetime.datetime, float]] = []
+    cur = grid_start
+    while cur < grid_end:
+        sampled = _sample_resampled_pressure(entries, cur)
+        if sampled is not None:
+            grid.append((cur, sampled))
+        cur += step
+    grid.append((grid_end, in_window[-1][1]))
+
+    points = grid if len(grid) >= 3 and (grid[-1][0] - grid[0][0]).total_seconds() >= 3600.0 else in_window
+
+    first_ts = points[0][0]
+    gspan_hours = (points[-1][0] - first_ts).total_seconds() / 3600.0
+    if gspan_hours < 1.0:
         return None, None
 
     xs = [(t - first_ts).total_seconds() / 3600.0 for t, _ in points]
     ys = [p for _, p in points]
-    # Recency-weighted least squares emphasizes recent readings so inflections
-    # are captured quickly without amplifying single-sample noise.
-    weights = [1.0 + 1.5 * ((x / span_hours) ** 2) for x in xs]
+    # Mild recency weighting on the uniform grid detects inflections without
+    # letting a single tail step dominate the regression.
+    weights = [1.0 + 0.8 * ((x / gspan_hours) ** 2) for x in xs]
     sum_w = sum(weights)
     sum_x = sum(w * x for w, x in zip(weights, xs, strict=True))
     sum_y = sum(w * y for w, y in zip(weights, ys, strict=True))
@@ -559,6 +608,7 @@ def calculate_forecast_confidence(
     sager_state: str | None = None,
     trend_r2: float | None = None,
     model_divergence: int | None = None,
+    previous_confidence: int | None = None,
 ) -> int:
     """Estimate forecast confidence (0-100) from data completeness and agreement."""
     score = 40.0
@@ -604,7 +654,10 @@ def calculate_forecast_confidence(
     if p_now is not None and not (MIN_PHYSICAL_PRESSURE <= p_now <= MAX_PHYSICAL_PRESSURE):
         score -= 15
 
-    return int(round(max(0.0, min(100.0, score))))
+    clamped = max(0.0, min(100.0, score))
+    if previous_confidence is not None and abs(clamped - previous_confidence) < 4.0:
+        return previous_confidence
+    return int(round(clamped / 5.0) * 5)
 
 
 def calculate_consensus_forecast(
@@ -674,11 +727,16 @@ def calculate_precipitation_probability(
     elif delta_hpa < -1.6:
         trend_modifier = 15
     elif delta_hpa > 3.0:
-        trend_modifier = -30
+        trend_modifier = -35
     elif delta_hpa > 1.6:
-        trend_modifier = -15
+        trend_modifier = -25
+    elif delta_hpa > 0.7:
+        trend_modifier = -10
     else:
         trend_modifier = 0
+
+    if p_now < 1010 and delta_hpa >= 1.6:
+        trend_modifier -= 10
 
     humidity_modifier = 0
     if humidity is not None:
@@ -898,6 +956,27 @@ class ExtrapolatedForecast:
     forecast_state: str
 
 
+def extrapolation_decay_factor(
+    hours: float,
+    damping: float = DAMPING_EXPONENT,
+) -> float:
+    """Return the effective 3h-equivalent multiplier for horizon ``hours``."""
+    alpha = min(1.0, max(0.3, damping))
+    tau = 20.0 * alpha
+    return (tau / 3.0) * (1.0 - math.exp(-hours / tau))
+
+
+def _blend_rates(items: Sequence[tuple[float | None, float]], fallback: float) -> float:
+    """Return weighted mean of non-None rate values, or ``fallback`` if all are None."""
+    valid = [(val, weight) for val, weight in items if val is not None]
+    if not valid:
+        return fallback
+    total_weight = sum(weight for _, weight in valid)
+    if total_weight <= 0:
+        return fallback
+    return sum(val * weight for val, weight in valid) / total_weight
+
+
 def calculate_extrapolations(
     p_now: float,
     p_3h: float,
@@ -913,70 +992,77 @@ def calculate_extrapolations(
     p_24h: float | None = None,
     trend_r2: float | None = None,
     pressure_bias: float = 0.0,
+    station_baseline: float | None = None,
 ) -> dict[int, ExtrapolatedForecast]:
     """Calculate extrapolated pressure and Zambretti states for 6h, 12h, and 24h horizons.
 
-    Applies non-linear synoptic damping (alpha ≈ 0.65 by default), R² confidence
-    scaling, wave exhaustion in deep anomalies, synoptic restoring pull toward
-    1013.25 hPa, and optional calibrated ``pressure_bias``.
+    Blends longer barometric windows (6h/12h) to suppress 1-hPa quantization noise
+    and semi-diurnal tides, applies exponential synoptic decay with timescale
+    ``tau = 20 * damping`` hours, R² confidence scaling across all horizons,
+    wave exhaustion in deep anomalies, gentle station-baseline reversion, and
+    optional calibrated ``pressure_bias``.
     """
     alpha = min(1.0, max(0.3, damping))
 
-    if trend_rate_3h is not None:
-        rate_3h = trend_rate_3h
-        if trend_r2 is not None or p_6h is not None or p_12h is not None or p_24h is not None:
-            d3 = p_now - p_3h
-            r2_eff = max(0.0, min(1.0, trend_r2)) if trend_r2 is not None else 0.75
-            if trend_r2 is not None:
-                rate_12_3h = (0.75 * trend_rate_3h + 0.25 * d3) * (0.45 + 0.55 * r2_eff)
-                rate_24_3h = (0.65 * trend_rate_3h + 0.35 * d3) * (0.35 + 0.65 * r2_eff)
-            else:
-                rate_12_3h = trend_rate_3h
-                rate_24_3h = trend_rate_3h
+    r3 = p_now - p_3h
+    r6 = (p_now - p_6h) / 2.0 if p_6h is not None else None
+    r12 = (p_now - p_12h) / 4.0 if p_12h is not None else None
 
-            anomaly = p_now - 1013.25
-            if anomaly * rate_24_3h > 0 and abs(anomaly) > 10.0:
-                rate_24_3h *= max(0.1, 1.0 - (abs(anomaly) - 10.0) / 10.0)
-                rate_12_3h *= max(0.3, 1.0 - (abs(anomaly) - 10.0) / 16.0)
-
-            if p_12h is not None:
-                move_12 = p_now - p_12h
-                if move_12 * rate_24_3h > 0 and abs(move_12) > 4.0:
-                    rate_24_3h /= 1.0 + (abs(move_12) - 4.0) / 4.0
-        else:
-            rate_12_3h = trend_rate_3h
-            rate_24_3h = trend_rate_3h
+    if (
+        trend_rate_3h is not None
+        and p_6h is None
+        and p_12h is None
+        and p_24h is None
+        and trend_r2 is None
+    ):
+        rate_6 = trend_rate_3h
+        rate_12 = trend_rate_3h
+        rate_24 = trend_rate_3h
     else:
-        rate_3h = p_now - p_3h
+        rate_6 = _blend_rates([(r12, 0.40), (r6, 0.35), (trend_rate_3h, 0.15), (r3, 0.10)], r3)
+        rate_12 = _blend_rates([(r12, 0.50), (r6, 0.30), (trend_rate_3h, 0.15), (r3, 0.05)], r3)
+        rate_24 = _blend_rates([(r12, 0.55), (r6, 0.25), (trend_rate_3h, 0.15), (r3, 0.05)], r3)
 
-        p_ref_12 = p_6h if p_6h is not None else p_3h
-        h_12 = 6 if p_6h is not None else 3
-        rate_12_3h = (p_now - p_ref_12) / h_12 * 3
+    if trend_r2 is not None:
+        r2_eff = max(0.0, min(1.0, trend_r2))
+        rate_6 *= 0.55 + 0.45 * r2_eff
+        rate_12 *= 0.50 + 0.50 * r2_eff
+        rate_24 *= 0.45 + 0.55 * r2_eff
+
+    ref_pressure = station_baseline if station_baseline is not None else 1013.25
+    anomaly = p_now - ref_pressure
+
+    if trend_r2 is not None or p_12h is not None or p_24h is not None:
+        if anomaly * rate_24 > 0 and abs(anomaly) > 12.0:
+            rate_24 *= max(0.15, 1.0 - (abs(anomaly) - 12.0) / 14.0)
+            rate_12 *= max(0.35, 1.0 - (abs(anomaly) - 12.0) / 20.0)
+            rate_6 *= max(0.55, 1.0 - (abs(anomaly) - 12.0) / 28.0)
 
         if p_12h is not None:
-            p_ref_24 = p_12h
-            h_24 = 12
-        elif p_6h is not None:
-            p_ref_24 = p_6h
-            h_24 = 6
-        else:
-            p_ref_24 = p_3h
-            h_24 = 3
-        rate_24_3h = (p_now - p_ref_24) / h_24 * 3
+            move_12 = p_now - p_12h
+            if move_12 * rate_24 > 0 and abs(move_12) > 6.0:
+                rate_24 /= 1.0 + (abs(move_12) - 6.0) / 8.0
 
     reversion_24 = 0.0
-    if trend_r2 is not None or p_24h is not None:
-        anomaly = p_now - 1013.25
-        if abs(anomaly) > 14.0:
-            reversion_24 = max(-6.0, min(6.0, -anomaly * 0.25 * ((abs(anomaly) - 14.0) / 8.0)))
+    if (
+        (trend_r2 is not None or p_24h is not None)
+        and abs(anomaly) > 16.0
+        and not (anomaly > 0 and r3 >= -0.3)
+    ):
+        # Avoid pulling down steady or rising anticyclones above station baseline.
+        reversion_24 = max(-4.0, min(4.0, -anomaly * 0.15 * ((abs(anomaly) - 16.0) / 10.0)))
 
-    # 6h extrapolation: (6/3)^alpha
-    delta_6h = rate_3h * (2.0**alpha)
+    f6 = extrapolation_decay_factor(6, alpha)
+    f12 = extrapolation_decay_factor(12, alpha)
+    f24 = extrapolation_decay_factor(24, alpha)
+
+    # 6h extrapolation
+    delta_6h = rate_6 * f6
     predicted_p_6h = round(_clamp_pressure(p_now + delta_6h), 1)
     zambretti_6h = ZAMBRETTI_MAPPING.get(
         calculate_zambretti_index(
             predicted_p_6h,
-            rate_3h,
+            rate_6,
             month=month,
             wind_degrees=wind_degrees,
             latitude=latitude,
@@ -986,13 +1072,13 @@ def calculate_extrapolations(
         "stable",
     )
 
-    # 12h extrapolation: (12/3)^alpha
-    delta_12h = rate_12_3h * (4.0**alpha) + 0.5 * reversion_24 + 0.5 * pressure_bias
+    # 12h extrapolation
+    delta_12h = delta_6h + rate_12 * (f12 - f6) + 0.5 * reversion_24 + 0.5 * pressure_bias
     predicted_p_12h = round(_clamp_pressure(p_now + delta_12h), 1)
     zambretti_12h = ZAMBRETTI_MAPPING.get(
         calculate_zambretti_index(
             predicted_p_12h,
-            rate_12_3h,
+            rate_12,
             month=month,
             wind_degrees=wind_degrees,
             latitude=latitude,
@@ -1002,13 +1088,15 @@ def calculate_extrapolations(
         "stable",
     )
 
-    # 24h extrapolation: (24/3)^alpha
-    delta_24h = rate_24_3h * (8.0**alpha) + reversion_24 + pressure_bias
+    # 24h extrapolation
+    delta_24h = (
+        delta_6h + rate_12 * (f12 - f6) + rate_24 * (f24 - f12) + reversion_24 + pressure_bias
+    )
     predicted_p_24h = round(_clamp_pressure(p_now + delta_24h), 1)
     zambretti_24h = ZAMBRETTI_MAPPING.get(
         calculate_zambretti_index(
             predicted_p_24h,
-            rate_24_3h,
+            rate_24,
             month=month,
             wind_degrees=wind_degrees,
             latitude=latitude,

@@ -1,5 +1,45 @@
 # Changelog
 
+## [2.5.0] - 2026-12-04
+
+### Forecast Accuracy, Self-Calibration & Home Assistant Stability Overhaul
+
+#### 1. Pressure Extrapolation & History Resolution (`algorithms.py`, `history.py`, `coordinator.py`)
+- **What was done**:
+  - Replaced noisy 3-hour rate extrapolation with a multi-window blend (12h/6h/regression/3h) and exponential synoptic decay (`τ = 20 · α` hours), applied `R²` confidence damping to **all** horizons (`+6h`, `+12h`, `+24h`), and replaced the hardcoded `1013.25 hPa` pull with gentle reversion toward the station's rolling baseline (without pulling down steady/rising anticyclones).
+  - Added uniform 15-minute resampling in `linear_pressure_trend()` and bracketed step-hold / linear interpolation (up to 8h) in `PressureHistoryBuffer.get_pressure_at()` and Recorder batch queries.
+  - Preserved raw Recorder fallback points in `_raw_history_buffer` and eliminated unnecessary 5-minute `_history_buffer` rebuilds when MSLP correction is disabled or outdoor temperature changes `< 0.5 °C`.
+- **Why**: Integer-precision barometers (1 hPa step) and Home Assistant Recorder's change-only storage caused missing `p_6h`/`p_12h`/`p_24h` points during steady weather, burst-skewed regression slopes, and negative Skill Score on `+6h` (`-24.4%`) and `+12h` (`-12.3%`).
+- **Impact**: On 14 days of real Home Assistant data, pressure forecast Skill Score vs persistence improved from **`-24.4% / -12.3% / +3.4%`** to **`+24.2% / +28.7% / +25.0%`** (`+6h` MAE `1.02 hPa`, `+12h` MAE `1.81 hPa`, `+24h` MAE `3.60 hPa`), while eliminating recurring Recorder fallback queries.
+
+#### 2. Low-Cloud Stratus Detection & Precipitation Tuning (`weather.py`, `algorithms.py`)
+- **What was done**:
+  - Added LCL (`cloud_base`) + relative humidity stratus override in `ZambrettiWeather._resolve_condition()` for the current condition (`sunny`/`clear-night` → `cloudy` when `RH ≥ 85%` and `LCL ≤ 400 m`; → `partlycloudy` when `RH ≥ 75%` and `LCL ≤ 700 m`, keeping `fog` priority at `fog_probability ≥ 70%`).
+  - Added per-horizon `is_night` calculation in `async_forecast_hourly()` using `sun.sun` `next_rising`/`next_setting`.
+  - Tuned `calculate_precipitation_probability()` to reduce rain probability more realistically during rising pressure and rear-of-cyclone clearing.
+- **Why**: Classical Zambretti misclassifies high-pressure winter inversion overcast as `sunny`/`clear-night`, and hourly forecasts previously hardcoded `is_night=False`.
+- **Impact**: Exact condition agreement with OpenWeatherMap over 14 days increased from **`10.2%` to `29.9%`**, and coarse agreement (clear / cloudy / fog / wet) rose from **`15.0%` to `61.7%`** with zero external API calls.
+
+#### 3. Closed-Loop Self-Calibration & Honest Metrics (`ledger.py`, `sensor.py`, `diagnostics.py`)
+- **What was done**:
+  - Fixed the open-loop calibration bug where `wind_factor` and `seasonal_factor` drifted to bounds from `pressure_diff`; they now adapt strictly from observed weather/rain truth (`rain_observed` or `actual_state`).
+  - Replaced sign-only `damping` stepping with weighted RMSE minimization (`_damping_loss`) across recent verified forecasts, and tightened `_evaluate_pressure_hit()` (`4.0–5.0 hPa` tolerance).
+  - Added separated verification metrics (`mae_6h`, `mae_12h`, `mae_24h`, `skill_score_24h`, `rain_accuracy`, `rain_brier_score`, `station_baseline`) to `ForecastLedger`, `forecast_accuracy_24h` attributes, and diagnostics.
+- **Why**: Without a rain sensor, `wind_factor` drifted to its `1.75` ceiling while inflated hit tolerances masked real pressure errors.
+- **Impact**: Calibration factors remain physically stable and self-tuning now directly minimizes pressure RMSE and exposes transparent accuracy metrics.
+
+#### 4. Recorder Optimization, Outage Resilience & Bug Fixes (`coordinator.py`, `config_flow.py`, `sensor.py`, `frontend_src/`)
+- **What was done**:
+  - Switched `_pressure_age_seconds()` to prefer `last_reported` over `last_updated`, added 5% rounding + `4%` hysteresis to `forecast_confidence`, and added `pressure_bias` & `adaptive_damping` to `_unrecorded_attributes`.
+  - Added a 15-minute `PRESSURE_UNAVAILABLE_GRACE` period in the coordinator to hold the last valid snapshot during brief sensor dropouts.
+  - Added `precipitation_intensity` to `RAIN_SENSOR_SELECTOR` and string precipitation support (`"None"`, `"Rain"`, `"Snow"`, `"Rain and Snow"`, etc.) in `_get_rain()`.
+  - Fixed `_get_wind_speed()` fallback on `wind_id` so it never parses wind direction degrees (`state.state`) as wind speed in m/s.
+  - Updated `sea_level_pressure` and `station_pressure` to `SensorDeviceClass.ATMOSPHERIC_PRESSURE`, synced `const.VERSION` / `package.json` / card bundle to `2.5.0`, and moved `*.src.js` & `zambretti-card-i18n.js` out of `custom_components/zambretti_sager/frontend/` into `frontend_src/`.
+- **Why**: Eliminates ~160/day confidence churn writes to Recorder, prevents 27 entities from flipping `unavailable` on 4-second Wi-Fi/ESPHome blips, enables OWM rain sensors in UI setup, and slims down the served frontend directory.
+- **Impact**: Dramatically lower Recorder DB churn, near-zero false entity unavailability, and a cleaner, lighter HACS package.
+
+> **Upgrade Note**: After updating, run the `zambretti_sager.reset_calibration` service once to clear any pre-2.5.0 drifted `wind_factor` / `damping` values, and optionally select `sensor.openweathermap_rain_intensity` or `sensor.openweathermap_precipitation_kind` as your Rain Sensor in integration options.
+
 ## [2.4.1] - 2026-11-28
 
 ### Bug Fixes

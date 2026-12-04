@@ -285,3 +285,65 @@ def test_pressure_history_buffer_deduplicates_timestamps():
     buffer.append(older, 1011.5)
     assert len(buffer) == 2
     assert buffer.get_pressure_at(older) == 1011.5
+
+
+def test_pressure_history_buffer_step_hold_and_interpolation():
+    """Test bracketed interpolation across quiet gaps (>20m, <=8h) and rejection of blackouts."""
+    buffer = PressureHistoryBuffer()
+    now = datetime.datetime(2026, 9, 21, 14, 0, tzinfo=datetime.UTC)
+
+    # 4-hour quiet plateau between 10:00 (1027.0) and 14:00 (1028.0)
+    buffer.append(now - datetime.timedelta(hours=4), 1027.0)
+    buffer.append(now, 1028.0)
+
+    # 2h ago (12:00) is outside 20m tolerance of both endpoints, but bracketed within 4h <= 8h
+    p_mid = buffer.get_pressure_at(now - datetime.timedelta(hours=2))
+    assert p_mid == pytest.approx(1027.5)
+
+    # Plateau with identical endpoints returns exact step-hold
+    buffer_flat = PressureHistoryBuffer()
+    buffer_flat.append(now - datetime.timedelta(hours=5), 1028.0)
+    buffer_flat.append(now, 1028.0)
+    assert buffer_flat.get_pressure_at(now - datetime.timedelta(hours=2)) == 1028.0
+
+    # Blackout gap > 8h is rejected (returns None)
+    buffer_blackout = PressureHistoryBuffer()
+    buffer_blackout.append(now - datetime.timedelta(hours=10), 1015.0)
+    buffer_blackout.append(now, 1020.0)
+    assert buffer_blackout.get_pressure_at(now - datetime.timedelta(hours=5)) is None
+
+    # Unbracketed target before earliest or after latest beyond tolerance returns None
+    assert buffer.get_pressure_at(now - datetime.timedelta(hours=6)) is None
+    assert buffer.get_pressure_at(now + datetime.timedelta(hours=1)) is None
+
+
+@pytest.mark.asyncio
+async def test_batch_recorder_populates_raw_buffer():
+    """Test batch recorder query writes uncompensated readings to raw_buffer."""
+    from unittest.mock import patch
+
+    mock_hass = MagicMock()
+    mock_recorder = MagicMock()
+    now = datetime.datetime(2026, 9, 21, 14, 0, tzinfo=datetime.UTC)
+    t_3h = now - datetime.timedelta(hours=3)
+    s_3h = MagicMock(state="1000.0", last_changed=t_3h, attributes={"unit_of_measurement": "hPa"})
+    mock_recorder.async_add_executor_job = AsyncMock(return_value={"sensor.pressure": [s_3h]})
+
+    mslp_buf = PressureHistoryBuffer()
+    raw_buf = PressureHistoryBuffer()
+    with patch(
+        "custom_components.zambretti_sager.history.get_instance", return_value=mock_recorder
+    ):
+        res = await async_get_history_pressures_batch_from_recorder(
+            mock_hass,
+            "sensor.pressure",
+            [3],
+            now,
+            pressure_corrector=lambda p: p + 12.0,
+            buffer=mslp_buf,
+            raw_buffer=raw_buf,
+        )
+
+    assert res[3] == 1012.0
+    assert mslp_buf.get_pressure_at(t_3h) == 1012.0
+    assert raw_buf.get_pressure_at(t_3h) == 1000.0

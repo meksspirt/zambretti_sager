@@ -159,7 +159,7 @@ def test_calculate_sager_forecast():
 
 
 def test_calculate_extrapolations():
-    """Test 6h, 12h, and 24h pressure and forecast extrapolations with synoptic damping."""
+    """Test 6h, 12h, and 24h pressure and forecast extrapolations with exponential decay."""
     # Pressure rising from 1010 to 1012 in 3 hours (+2.0 hPa / 3h)
     res = calculate_extrapolations(p_now=1012.0, p_3h=1010.0, p_6h=1008.0, p_12h=1004.0)
 
@@ -167,15 +167,10 @@ def test_calculate_extrapolations():
     assert 12 in res
     assert 24 in res
 
-    # 6h: delta = +2.0 * (2.0 ** 0.65) ≈ +3.1 -> predicted = 1015.1
-    assert res[6].predicted_pressure == 1015.1
+    assert res[6].predicted_pressure == 1015.2
     assert res[6].forecast_state in ZAMBRETTI_MAPPING.values()
-
-    # 12h: delta = +2.0 * (4.0 ** 0.65) ≈ +4.9 -> predicted = 1016.9
-    assert res[12].predicted_pressure == 1016.9
-
-    # 24h: delta = +2.0 * (8.0 ** 0.65) ≈ +7.7 -> predicted = 1019.7
-    assert res[24].predicted_pressure == 1019.7
+    assert res[12].predicted_pressure == 1017.2
+    assert res[24].predicted_pressure == 1018.9
 
 
 def test_calculate_extrapolations_physical_clamping():
@@ -297,7 +292,7 @@ def test_linear_pressure_trend_fit():
 
 
 def test_forecast_confidence_range_and_penalties():
-    """Test confidence scoring bounds and missing-data penalties."""
+    """Test confidence scoring bounds, 5% snapping, hysteresis, and missing-data penalties."""
     full = calculate_forecast_confidence(
         p_now=1013.0,
         p_6h=1012.0,
@@ -325,6 +320,25 @@ def test_forecast_confidence_range_and_penalties():
         model_divergence=80,
     )
     assert 0 <= sparse < full <= 100
+    assert full % 5 == 0
+    assert sparse % 5 == 0
+
+    # Small fluctuation (< 4 points from previous_confidence=80) holds at 80
+    held = calculate_forecast_confidence(
+        p_now=1013.0,
+        p_6h=1012.0,
+        p_12h=1011.0,
+        p_24h=1010.0,
+        wind_degrees=None,
+        humidity=None,
+        pressure_age_seconds=60.0,
+        zambretti_state="fine_weather",
+        sager_state="sager_fair_no_change",
+        trend_r2=0.4,  # raw score = 40+40+5-5? no: 40+40+5 = 85? Wait: 40+40+5=85 vs prev=82
+        model_divergence=10,  # 40+40+5-2 = 83 -> |83 - 80| = 3 < 4 -> stays 80
+        previous_confidence=80,
+    )
+    assert held == 80
 
 
 def test_consensus_and_severity():
@@ -477,3 +491,58 @@ def test_extrapolations_wave_exhaustion_reversion_and_pressure_bias():
     )
     assert biased[24].predicted_pressure == pytest.approx(high_r2[24].predicted_pressure + 2.0)
     assert biased[12].predicted_pressure == pytest.approx(high_r2[12].predicted_pressure + 1.0)
+
+
+def test_linear_pressure_trend_uniform_resampling_prevents_burst_bias():
+    """Test uneven burst clustering at end of window does not distort slope."""
+    now = datetime.datetime(2026, 11, 21, 12, 0, tzinfo=datetime.UTC)
+    # 5 hours of steady rise (+0.5 hPa/h), followed by noisy 1-hPa oscillation in last 30 min
+    entries = [
+        (now - datetime.timedelta(hours=6), 1010.0),
+        (now - datetime.timedelta(hours=4), 1011.0),
+        (now - datetime.timedelta(hours=2), 1012.0),
+        (now - datetime.timedelta(minutes=30), 1013.0),
+        (now - datetime.timedelta(minutes=20), 1012.0),
+        (now - datetime.timedelta(minutes=15), 1013.0),
+        (now - datetime.timedelta(minutes=10), 1012.0),
+        (now - datetime.timedelta(minutes=5), 1013.0),
+        (now, 1012.5),
+    ]
+    slope, r2 = linear_pressure_trend(entries, now, hours=6)
+    assert slope is not None and r2 is not None
+    # True underlying 6h trend is ~ +1.25 hPa/3h; burst must not flip it negative
+    assert 0.8 <= slope <= 1.8
+
+
+def test_extrapolations_r2_6h_damping_and_station_baseline():
+    """Test R² damping applies to +6h and station_baseline avoids false anticyclone pull."""
+    high_r2 = calculate_extrapolations(
+        p_now=1015.0, p_3h=1013.0, p_6h=1011.0, p_12h=1007.0, trend_rate_3h=2.0, trend_r2=0.95
+    )
+    low_r2 = calculate_extrapolations(
+        p_now=1015.0, p_3h=1013.0, p_6h=1011.0, p_12h=1007.0, trend_rate_3h=2.0, trend_r2=0.10
+    )
+    assert low_r2[6].predicted_pressure < high_r2[6].predicted_pressure
+    assert low_r2[12].predicted_pressure < high_r2[12].predicted_pressure
+    assert low_r2[24].predicted_pressure < high_r2[24].predicted_pressure
+
+    # Steady winter anticyclone at 1031 hPa with station_baseline=1028 must not pull down
+    steady_high = calculate_extrapolations(
+        p_now=1031.0,
+        p_3h=1031.0,
+        p_6h=1031.0,
+        p_12h=1031.0,
+        p_24h=1030.0,
+        trend_rate_3h=0.0,
+        trend_r2=0.5,
+        station_baseline=1028.0,
+    )
+    assert steady_high[24].predicted_pressure == 1031.0
+
+
+def test_precipitation_probability_rear_of_cyclone_clearing():
+    """Test rapidly rising pressure in low-pressure trough lowers rain odds."""
+    steady_low = calculate_precipitation_probability(999.0, 0.0, humidity=80.0)
+    clearing_low = calculate_precipitation_probability(999.0, 2.0, humidity=80.0)
+    assert clearing_low <= steady_low - 30
+    assert clearing_low <= 65

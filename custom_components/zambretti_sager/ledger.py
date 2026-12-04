@@ -5,12 +5,13 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 import datetime
 import logging
+import math
 from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .algorithms import DAMPING_EXPONENT, zambretti_severity
+from .algorithms import DAMPING_EXPONENT, extrapolation_decay_factor, zambretti_severity
 from .const import DOMAIN
 from .forecast_engine import ForecastData
 
@@ -81,6 +82,7 @@ class LedgerRecord:
     zambretti_24h: str | None = None
     p_6h_observed: float | None = None
     p_12h_observed: float | None = None
+    damping_used: float | None = None
 
 
 class ForecastLedger:
@@ -268,6 +270,7 @@ class ForecastLedger:
             predicted_p_6h=forecast.predicted_p_6h,
             predicted_p_12h=forecast.predicted_p_12h,
             zambretti_24h=forecast.zambretti_24h,
+            damping_used=forecast.adaptive_damping,
         )
         self._records.append(record)
         if len(self._records) > MAX_RECORDS:
@@ -346,37 +349,10 @@ class ForecastLedger:
 
         actual_delta = actual_pressure - record.p_now
         effective_tolerance = min(
-            MAX_VOLATILITY_TOLERANCE,
-            PRESSURE_HIT_TOLERANCE + 0.25 * abs(actual_delta),
+            5.0,
+            PRESSURE_HIT_TOLERANCE + 0.1 * max(0.0, abs(actual_delta) - 6.0),
         )
-        if abs(pressure_error) <= effective_tolerance:
-            return True
-
-        if (
-            record.predicted_delta_24h is not None
-            and abs(record.predicted_delta_24h) >= 1.5
-            and abs(actual_delta) >= 3.0
-            and actual_delta * record.predicted_delta_24h > 0
-            and abs(pressure_error) <= DIRECTIONAL_HIT_MAX_ERROR
-        ):
-            return True
-
-        if abs(pressure_error) <= DIRECTIONAL_HIT_MAX_ERROR:
-            if (
-                record.predicted_p_6h is not None
-                and record.p_6h_observed is not None
-                and abs(record.p_6h_observed - record.predicted_p_6h) <= INTERMEDIATE_HIT_TOLERANCE
-            ):
-                return True
-            if (
-                record.predicted_p_12h is not None
-                and record.p_12h_observed is not None
-                and abs(record.p_12h_observed - record.predicted_p_12h)
-                <= INTERMEDIATE_HIT_TOLERANCE
-            ):
-                return True
-
-        return False
+        return abs(pressure_error) <= effective_tolerance
 
     @classmethod
     def _evaluate_record_hit(
@@ -510,15 +486,25 @@ class ForecastLedger:
 
     @property
     def _wind_samples(self) -> int:
-        """Return the number of verified forecasts with active wind adjustment."""
+        """Return the number of verified forecasts with active wind adjustment and weather truth."""
         return sum(
-            1 for record in self._records if record.verified and record.wind_adjustment_sign != 0
+            1
+            for record in self._records
+            if record.verified
+            and record.wind_adjustment_sign != 0
+            and (record.rain_observed is not None or record.actual_state is not None)
         )
 
     @property
     def _seasonal_samples(self) -> int:
-        """Return the number of verified forecasts with active seasonal offset."""
-        return sum(1 for record in self._records if record.verified and record.season_sign != 0)
+        """Return the number of verified forecasts with active seasonal offset and weather truth."""
+        return sum(
+            1
+            for record in self._records
+            if record.verified
+            and record.season_sign != 0
+            and (record.rain_observed is not None or record.actual_state is not None)
+        )
 
     @property
     def _rain_samples(self) -> int:
@@ -530,6 +516,121 @@ class ForecastLedger:
             and record.rain_observed is not None
             and record.precip_probability is not None
         )
+
+    @property
+    def station_baseline(self) -> float | None:
+        """Return rolling station mean pressure (hPa) over recent records."""
+        recent = self._records[-MAX_ACCURACY_ENTRIES:]
+        if len(recent) < 4:
+            return None
+        return round(sum(record.p_now for record in recent) / len(recent), 1)
+
+    @property
+    def mae_6h(self) -> float | None:
+        """Return mean absolute 6h pressure error (hPa) over recent verified records."""
+        verified = [
+            record
+            for record in self._records
+            if record.verified
+            and record.predicted_p_6h is not None
+            and record.p_6h_observed is not None
+        ][-MAX_ACCURACY_ENTRIES:]
+        if not verified:
+            return None
+        errs = [abs(r.p_6h_observed - r.predicted_p_6h) for r in verified]  # type: ignore[operator]
+        return round(sum(errs) / len(errs), 2)
+
+    @property
+    def mae_12h(self) -> float | None:
+        """Return mean absolute 12h pressure error (hPa) over recent verified records."""
+        verified = [
+            record
+            for record in self._records
+            if record.verified
+            and record.predicted_p_12h is not None
+            and record.p_12h_observed is not None
+        ][-MAX_ACCURACY_ENTRIES:]
+        if not verified:
+            return None
+        errs = [abs(r.p_12h_observed - r.predicted_p_12h) for r in verified]  # type: ignore[operator]
+        return round(sum(errs) / len(errs), 2)
+
+    @property
+    def mae_24h(self) -> float | None:
+        """Return mean absolute 24h pressure error (hPa) over recent verified records."""
+        verified = [
+            record
+            for record in self._records
+            if record.verified and record.pressure_error is not None
+        ][-MAX_ACCURACY_ENTRIES:]
+        if not verified:
+            return None
+        errs = [abs(r.pressure_error) for r in verified if r.pressure_error is not None]
+        return round(sum(errs) / len(errs), 2)
+
+    @property
+    def persistence_mae_24h(self) -> float | None:
+        """Return mean absolute 24h persistence baseline error (hPa)."""
+        verified = [
+            record
+            for record in self._records
+            if record.verified
+            and record.predicted_p_24h is not None
+            and record.pressure_error is not None
+        ][-MAX_ACCURACY_ENTRIES:]
+        if not verified:
+            return None
+        errs = [
+            abs((r.predicted_p_24h + r.pressure_error) - r.p_now)  # type: ignore[operator]
+            for r in verified
+        ]
+        return round(sum(errs) / len(errs), 2)
+
+    @property
+    def skill_score_24h(self) -> float | None:
+        """Return 24h pressure MAE skill score (%) relative to persistence."""
+        mae = self.mae_24h
+        pers_mae = self.persistence_mae_24h
+        if mae is None or pers_mae is None or pers_mae <= 0.0:
+            return None
+        return round((1.0 - mae / pers_mae) * 100.0, 1)
+
+    @property
+    def rain_accuracy(self) -> int | None:
+        """Return verified precipitation hit rate (0-100%)."""
+        verified = [
+            record
+            for record in self._records
+            if record.verified
+            and record.rain_observed is not None
+            and record.precip_probability is not None
+        ][-MAX_ACCURACY_ENTRIES:]
+        if not verified:
+            return None
+        hits = sum(
+            1
+            for r in verified
+            if (r.precip_probability >= 50) == r.rain_observed  # type: ignore[operator]
+        )
+        return int(round(hits / len(verified) * 100))
+
+    @property
+    def rain_brier_score(self) -> float | None:
+        """Return verified precipitation Brier score (0-1, lower is better)."""
+        verified = [
+            record
+            for record in self._records
+            if record.verified
+            and record.rain_observed is not None
+            and record.precip_probability is not None
+        ][-MAX_ACCURACY_ENTRIES:]
+        if not verified:
+            return None
+        scores = [
+            ((r.precip_probability / 100.0) - (1.0 if r.rain_observed else 0.0)) ** 2  # type: ignore[operator]
+            for r in verified
+        ]
+        return round(sum(scores) / len(scores), 3)
 
     @property
     def accuracy(self) -> int | None:
@@ -569,6 +670,13 @@ class ForecastLedger:
             "seasonal_factor": self.seasonal_factor,
             "precip_bias": self.precip_bias,
             "pressure_bias": self.pressure_bias,
+            "station_baseline": self.station_baseline,
+            "mae_6h": self.mae_6h,
+            "mae_12h": self.mae_12h,
+            "mae_24h": self.mae_24h,
+            "skill_score_24h": self.skill_score_24h,
+            "rain_accuracy": self.rain_accuracy,
+            "rain_brier_score": self.rain_brier_score,
         }
 
     # ── Internals ────────────────────────────────────────────────────────
@@ -579,21 +687,15 @@ class ForecastLedger:
         sign: int,
         missed_wet: bool,
         false_wet: bool,
-        pressure_diff: float | None,
-        rain_observed: bool | None,
+        state_worse: bool,
+        state_finer: bool,
         step: float,
         low: float,
         high: float,
     ) -> float:
-        """Adjust a directional bias multiplier (+1 fair, -1 unsettled)."""
-        stronger_bad = missed_wet or (
-            pressure_diff is not None and pressure_diff < -CALIBRATION_PRESSURE_TOLERANCE
-        )
-        stronger_good = false_wet or (
-            rain_observed is not True
-            and pressure_diff is not None
-            and pressure_diff > CALIBRATION_PRESSURE_TOLERANCE
-        )
+        """Adjust a directional bias multiplier (+1 fair, -1 unsettled) from weather truth."""
+        stronger_bad = missed_wet or state_worse
+        stronger_good = false_wet or state_finer
 
         if sign < 0:
             if stronger_bad:
@@ -607,25 +709,81 @@ class ForecastLedger:
                 return _clamp(current + step, low, high)
         return current
 
+    @staticmethod
+    def _damping_loss(records: list[LedgerRecord], candidate_damping: float) -> float:
+        """Compute weighted pressure RMSE across verified records for ``candidate_damping``."""
+        f24_new = extrapolation_decay_factor(24, candidate_damping)
+        f6_new = extrapolation_decay_factor(6, candidate_damping)
+        weighted_sq_err = 0.0
+        total_weight = 0.0
+
+        for record in records:
+            if (
+                not record.verified
+                or record.predicted_p_24h is None
+                or record.predicted_delta_24h is None
+                or record.pressure_error is None
+                or abs(record.predicted_delta_24h) < MIN_CALIBRATION_DELTA
+            ):
+                continue
+
+            old_damping = (
+                record.damping_used if record.damping_used is not None else DAMPING_EXPONENT
+            )
+            f24_old = extrapolation_decay_factor(24, old_damping)
+            if f24_old <= 0:
+                continue
+
+            actual_delta_24 = (record.predicted_p_24h + record.pressure_error) - record.p_now
+            scaled_delta_24 = record.predicted_delta_24h * (f24_new / f24_old)
+            weighted_sq_err += (actual_delta_24 - scaled_delta_24) ** 2
+            total_weight += 1.0
+
+            if record.predicted_p_6h is not None and record.p_6h_observed is not None:
+                f6_old = extrapolation_decay_factor(6, old_damping)
+                if f6_old > 0:
+                    pred_delta_6 = record.predicted_p_6h - record.p_now
+                    actual_delta_6 = record.p_6h_observed - record.p_now
+                    scaled_delta_6 = pred_delta_6 * (f6_new / f6_old)
+                    weighted_sq_err += 0.5 * ((actual_delta_6 - scaled_delta_6) ** 2)
+                    total_weight += 0.5
+
+        if total_weight <= 0.0:
+            return float("inf")
+        return math.sqrt(weighted_sq_err / total_weight)
+
     def _update_calibration(self, record: LedgerRecord, actual_pressure: float) -> None:
         """Update damping, wind/seasonal multipliers, and rain bias from verified outcomes."""
-        # 1. Trend damping (sign-aware, gated on CALIBRATION_MIN_SAMPLES)
+        # 1. Trend damping via RMSE minimization over recent verified records
         if (
             self.calibration_samples >= CALIBRATION_MIN_SAMPLES
             and record.predicted_delta_24h is not None
             and abs(record.predicted_delta_24h) >= MIN_CALIBRATION_DELTA
         ):
-            actual_delta = actual_pressure - record.p_now
-            if actual_delta * record.predicted_delta_24h > 0:
-                predicted_magnitude = abs(record.predicted_delta_24h)
-                actual_magnitude = abs(actual_delta)
-                if actual_magnitude > predicted_magnitude + 0.5:
-                    self._damping = self._clamp_damping(self._damping + DAMPING_STEP)
-                elif actual_magnitude < predicted_magnitude - 0.5:
-                    self._damping = self._clamp_damping(self._damping - DAMPING_STEP)
-            elif abs(actual_delta) > 0.5:
-                # Trend reversed direction within 24h -> reduce extrapolation aggressiveness.
-                self._damping = self._clamp_damping(self._damping - DAMPING_STEP)
+            cal_records = [
+                r
+                for r in self._records
+                if r.verified
+                and r.predicted_p_24h is not None
+                and r.predicted_delta_24h is not None
+                and r.pressure_error is not None
+                and abs(r.predicted_delta_24h) >= MIN_CALIBRATION_DELTA
+            ][-MAX_ACCURACY_ENTRIES:]
+            curr = self._damping
+            curr_loss = self._damping_loss(cal_records, curr)
+            best_damping = curr
+            best_loss = curr_loss
+            for candidate in (
+                self._clamp_damping(curr + DAMPING_STEP),
+                self._clamp_damping(curr - DAMPING_STEP),
+            ):
+                if candidate == curr:
+                    continue
+                cand_loss = self._damping_loss(cal_records, candidate)
+                if cand_loss + 1e-3 < best_loss:
+                    best_loss = cand_loss
+                    best_damping = candidate
+            self._damping = best_damping
 
         missed_wet = (
             record.rain_observed is True
@@ -637,33 +795,51 @@ class ForecastLedger:
             and record.precip_probability is not None
             and record.precip_probability >= 50
         )
+        state_worse = False
+        state_finer = False
+        if record.actual_state is not None:
+            actual_sev = zambretti_severity(record.actual_state)
+            pred_sev = zambretti_severity(record.consensus_state or record.zambretti_state)
+            if actual_sev is not None and pred_sev is not None:
+                state_worse = actual_sev - pred_sev >= 2
+                state_finer = pred_sev - actual_sev >= 2
+
+        has_weather_truth = record.rain_observed is not None or record.actual_state is not None
         pressure_diff = (
             actual_pressure - record.predicted_p_24h if record.predicted_p_24h is not None else None
         )
 
-        # 2. Wind adjustment multiplier
-        if record.wind_adjustment_sign != 0 and self._wind_samples >= CALIBRATION_MIN_SAMPLES:
+        # 2. Wind adjustment multiplier (closed-loop: only updated from observed rain/state)
+        if (
+            has_weather_truth
+            and record.wind_adjustment_sign != 0
+            and self._wind_samples >= CALIBRATION_MIN_SAMPLES
+        ):
             self._wind_factor = self._nudge_signed_factor(
                 self._wind_factor,
                 record.wind_adjustment_sign,
                 missed_wet,
                 false_wet,
-                pressure_diff,
-                record.rain_observed,
+                state_worse,
+                state_finer,
                 WIND_FACTOR_STEP,
                 WIND_FACTOR_MIN,
                 WIND_FACTOR_MAX,
             )
 
-        # 3. Seasonal offset multiplier
-        if record.season_sign != 0 and self._seasonal_samples >= CALIBRATION_MIN_SAMPLES:
+        # 3. Seasonal offset multiplier (closed-loop: only updated from observed rain/state)
+        if (
+            has_weather_truth
+            and record.season_sign != 0
+            and self._seasonal_samples >= CALIBRATION_MIN_SAMPLES
+        ):
             self._seasonal_factor = self._nudge_signed_factor(
                 self._seasonal_factor,
                 record.season_sign,
                 missed_wet,
                 false_wet,
-                pressure_diff,
-                record.rain_observed,
+                state_worse,
+                state_finer,
                 SEASONAL_FACTOR_STEP,
                 SEASONAL_FACTOR_MIN,
                 SEASONAL_FACTOR_MAX,

@@ -331,11 +331,21 @@ def test_sensor_unavailable_paths(mock_coordinator):
 
 
 def test_pressure_delta_sensors_use_pressure_device_class(mock_coordinator):
-    """Test pressure delta sensors expose SensorDeviceClass.PRESSURE for HA unit conversion."""
+    """Test absolute pressure uses ATMOSPHERIC_PRESSURE and delta sensors use PRESSURE."""
+    assert (
+        _sensor(mock_coordinator, "sea_level_pressure").device_class
+        == SensorDeviceClass.ATMOSPHERIC_PRESSURE
+    )
+    assert (
+        _sensor(mock_coordinator, "station_pressure").device_class
+        == SensorDeviceClass.ATMOSPHERIC_PRESSURE
+    )
     assert _sensor(mock_coordinator, "pressure_trend_3h").device_class == SensorDeviceClass.PRESSURE
     assert (
         _sensor(mock_coordinator, "pressure_change_24h").device_class == SensorDeviceClass.PRESSURE
     )
+    assert "pressure_bias" in WeatherSensor._unrecorded_attributes
+    assert "adaptive_damping" in WeatherSensor._unrecorded_attributes
 
 
 def test_backwards_compatibility_sensor_classes(mock_coordinator):
@@ -396,3 +406,77 @@ async def test_weather_snow_fog_dew_point_and_horizon_precip(mock_coordinator):
     assert _sensor(mock_coordinator, "apparent_temperature").native_value == -6.5
     assert _sensor(mock_coordinator, "cloud_base").native_value == 850
     assert _sensor(mock_coordinator, "barometric_stress").native_value == 42
+
+
+@pytest.mark.asyncio
+async def test_weather_stratus_override_and_accuracy_attrs(mock_coordinator):
+    """Test LCL/humidity stratus override on current condition and separated accuracy attributes."""
+    weather = ZambrettiWeather(mock_coordinator)
+
+    # Low stratus (RH >= 85% and cloud_base <= 400m) -> cloudy instead of sunny
+    mock_coordinator.data.consensus_state = "fine_weather"
+    mock_coordinator.data.is_night = False
+    mock_coordinator.data.fog_probability = 50
+    mock_coordinator.data.humidity = 92.0
+    mock_coordinator.data.cloud_base = 150
+    assert weather.condition == "cloudy"
+
+    # Future hourly forecasts are not overwritten by current local stratus
+    hourly = await weather.async_forecast_hourly()
+    assert hourly is not None
+    assert hourly[0]["condition"] in ("sunny", "partlycloudy")
+
+    # Moderate low cloud (RH >= 75% and cloud_base <= 700m) -> partlycloudy
+    mock_coordinator.data.humidity = 78.0
+    mock_coordinator.data.cloud_base = 600
+    assert weather.condition == "partlycloudy"
+
+    # Fog still takes precedence when fog_probability >= 70
+    mock_coordinator.data.fog_probability = 80
+    assert weather.condition == "fog"
+
+    # Accuracy sensor exposes MAE, Skill Score, and rain metrics
+    mock_coordinator.data.forecast_accuracy = 75
+    mock_coordinator.data.mae_6h = 1.12
+    mock_coordinator.data.mae_12h = 1.95
+    mock_coordinator.data.mae_24h = 3.8
+    mock_coordinator.data.skill_score_24h = 24.5
+    mock_coordinator.data.rain_accuracy = 82
+    mock_coordinator.data.rain_brier_score = 0.142
+    acc_sensor = _sensor(mock_coordinator, "forecast_accuracy_24h")
+    attrs = acc_sensor.extra_state_attributes
+    assert attrs["mae_6h"] == 1.12
+    assert attrs["mae_12h"] == 1.95
+    assert attrs["mae_24h"] == 3.8
+    assert attrs["skill_score_24h"] == 24.5
+    assert attrs["rain_accuracy"] == 82
+    assert attrs["rain_brier_score"] == 0.142
+
+
+@pytest.mark.asyncio
+async def test_weather_horizon_per_step_is_night(mock_coordinator):
+    """Test async_forecast_hourly uses sun.sun next_rising/next_setting per horizon."""
+    from unittest.mock import patch
+
+    now = datetime.datetime(2026, 9, 21, 14, 0, tzinfo=datetime.UTC)
+    sun_state = MagicMock(
+        attributes={
+            "next_setting": "2026-09-21T18:00:00+00:00",
+            "next_rising": "2026-09-22T06:00:00+00:00",
+        }
+    )
+    mock_coordinator.hass.states.get.side_effect = lambda eid: (
+        sun_state if eid == "sun.sun" else None
+    )
+    mock_coordinator.data.zambretti_6h = "fine_weather"  # +6h = 20:00 (night) -> clear-night
+    mock_coordinator.data.zambretti_12h = "fine_weather"  # +12h = 02:00 (night) -> clear-night
+    mock_coordinator.data.zambretti_24h = "fine_weather"  # +24h = 14:00 (day) -> sunny
+
+    weather = ZambrettiWeather(mock_coordinator)
+    with patch("custom_components.zambretti_sager.weather.dt_util.utcnow", return_value=now):
+        hourly = await weather.async_forecast_hourly()
+
+    assert hourly is not None
+    assert hourly[0]["condition"] == "clear-night"
+    assert hourly[1]["condition"] == "clear-night"
+    assert hourly[2]["condition"] == "sunny"

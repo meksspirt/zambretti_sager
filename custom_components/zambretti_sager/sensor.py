@@ -152,7 +152,7 @@ SENSOR_DESCRIPTIONS: tuple[ZambrettiSensorEntityDescription, ...] = (
     ZambrettiSensorEntityDescription(
         key="sea_level_pressure",
         translation_key="sea_level_pressure",
-        device_class=SensorDeviceClass.PRESSURE,
+        device_class=SensorDeviceClass.ATMOSPHERIC_PRESSURE,
         native_unit_of_measurement=HPA,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.p_now if d.available else None,
@@ -160,7 +160,7 @@ SENSOR_DESCRIPTIONS: tuple[ZambrettiSensorEntityDescription, ...] = (
     ZambrettiSensorEntityDescription(
         key="station_pressure",
         translation_key="station_pressure",
-        device_class=SensorDeviceClass.PRESSURE,
+        device_class=SensorDeviceClass.ATMOSPHERIC_PRESSURE,
         native_unit_of_measurement=HPA,
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -283,6 +283,12 @@ SENSOR_DESCRIPTIONS: tuple[ZambrettiSensorEntityDescription, ...] = (
         attrs_fn=lambda d, _: {
             "calibration_samples": d.calibration_samples,
             "adaptive_damping": d.adaptive_damping,
+            **({"mae_6h": d.mae_6h} if d.mae_6h is not None else {}),
+            **({"mae_12h": d.mae_12h} if d.mae_12h is not None else {}),
+            **({"mae_24h": d.mae_24h} if d.mae_24h is not None else {}),
+            **({"skill_score_24h": d.skill_score_24h} if d.skill_score_24h is not None else {}),
+            **({"rain_accuracy": d.rain_accuracy} if d.rain_accuracy is not None else {}),
+            **({"rain_brier_score": d.rain_brier_score} if d.rain_brier_score is not None else {}),
         },
     ),
     ZambrettiSensorEntityDescription(
@@ -369,6 +375,14 @@ class WeatherSensor(ZambrettiEntity, SensorEntity):
             "wind_factor",
             "seasonal_factor",
             "precip_bias",
+            "pressure_bias",
+            "adaptive_damping",
+            "mae_6h",
+            "mae_12h",
+            "mae_24h",
+            "skill_score_24h",
+            "rain_accuracy",
+            "rain_brier_score",
         }
     )
 

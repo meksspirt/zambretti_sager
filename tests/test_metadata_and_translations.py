@@ -37,6 +37,13 @@ def test_manifest_hassfest_key_order_and_metadata():
     assert manifest["iot_class"] == "calculated"
     assert "custom_components.zambretti_sager" in manifest["loggers"]
 
+    from custom_components.zambretti_sager.const import VERSION
+
+    pkg_path = INTEGRATION_DIR.parent.parent / "package.json"
+    pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+    assert manifest["version"] == VERSION
+    assert pkg["version"] == manifest["version"]
+
 
 def test_icons_json_covers_all_sensor_states_and_weather():
     """Verify icons.json defines state icons for all Zambretti & Sager enum options."""
@@ -84,7 +91,9 @@ def test_strings_and_all_translations_have_identical_keys():
 
 
 def test_compiled_frontend_bundles_exist():
-    """Verify compiled Lovelace card and editor bundles exist and are non-empty."""
+    """Verify compiled Lovelace card and editor bundles exist and no source files are served."""
+    from custom_components.zambretti_sager.const import VERSION
+
     frontend_dir = INTEGRATION_DIR / "frontend"
     card_bundle = frontend_dir / "zambretti-weather-card.js"
     editor_bundle = frontend_dir / "zambretti-weather-card-editor.js"
@@ -92,4 +101,6 @@ def test_compiled_frontend_bundles_exist():
     assert card_bundle.is_file() and card_bundle.stat().st_size > 10_000
     assert editor_bundle.is_file() and editor_bundle.stat().st_size > 5_000
     card_src = card_bundle.read_text(encoding="utf-8")
-    assert "zambretti-weather-card-editor.js?v=2.3.2" in card_src
+    assert f"zambretti-weather-card-editor.js?v={VERSION}" in card_src
+    assert not list(frontend_dir.glob("*.src.js"))
+    assert not (frontend_dir / "zambretti-card-i18n.js").exists()

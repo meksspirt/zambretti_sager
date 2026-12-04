@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import contextlib
 import datetime
 import logging
 
@@ -64,6 +65,7 @@ HISTORY_HOURS = (3, 6, 12, 24)
 BUFFER_WARM_HOURS = 25
 HISTORY_FALLBACK_INTERVAL = datetime.timedelta(minutes=15)
 PRESSURE_WATCHER_MIN_INTERVAL = datetime.timedelta(seconds=60)
+PRESSURE_UNAVAILABLE_GRACE = datetime.timedelta(minutes=15)
 
 _INVALID_STATES = frozenset({"unknown", "unavailable", "none", ""})
 
@@ -110,6 +112,9 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         self._history_warmed = False
         self._last_history_fallback: datetime.datetime | None = None
         self._last_rain_total: float | None = None
+        self._last_mslp_temp: float | None = None
+        self._last_mslp_applied: bool = False
+        self._pressure_unavailable_since: datetime.datetime | None = None
 
         # State tracking for clean, low-frequency logging
         self._last_logged_zambretti: str | None = None
@@ -143,6 +148,9 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             self._first_forecast_logged = False
             self._last_logged_zambretti = None
             self._last_logged_trend = None
+            self._last_mslp_temp = None
+            self._last_mslp_applied = False
+            self._pressure_unavailable_since = None
 
         self.pressure_id = new_pressure_id
         self.wind_id = (
@@ -265,15 +273,30 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
     async def _async_update_data(self) -> ForecastData:
         """Fetch current pressure, history, and wind data, then compute forecast."""
         pressure_state = self.hass.states.get(self.pressure_id)
-        if not pressure_state or pressure_state.state in ("unknown", "unavailable"):
+        if not pressure_state or pressure_state.state in _INVALID_STATES:
             _LOGGER.debug(
                 "Pressure sensor %s not ready yet (state: %s), waiting for state change",
                 self.pressure_id,
                 pressure_state.state if pressure_state else "not found",
             )
             self._start_pressure_watcher()
+            now_dt = dt_util.utcnow()
+            if self._pressure_unavailable_since is None:
+                self._pressure_unavailable_since = now_dt
+            prev = getattr(self, "data", None)
+            if (
+                prev is not None
+                and getattr(prev, "available", False)
+                and (now_dt - self._pressure_unavailable_since) < PRESSURE_UNAVAILABLE_GRACE
+            ):
+                _LOGGER.debug(
+                    "Holding previous forecast for %s during brief sensor outage",
+                    self.pressure_id,
+                )
+                return prev
             return ForecastData(available=False)
 
+        self._pressure_unavailable_since = None
         self._stop_pressure_watcher()
 
         try:
@@ -293,6 +316,7 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         # Precompute temperature and sea level classification once per update cycle
         temperature = self._get_temperature()
         is_sea_level = self._is_likely_sea_level_sensor()
+        needs_mslp = bool(self.use_sea_level and self.altitude is not None and not is_sea_level)
 
         # Apply sea-level correction if enabled
         p_now = self._correct_pressure(
@@ -320,13 +344,28 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
                 self.pressure_id,
             )
 
-        # Append current raw reading and keep sea-level history normalized to current
-        # temperature so diurnal outdoor warming/cooling never fabricates a pressure trend.
+        # Append current raw reading and rebuild MSLP history only when required
+        # (initial fill, MSLP mode change, or temperature shift >= 0.5 °C).
         self._raw_history_buffer.append(now_dt, p_now_raw)
-        if len(self._raw_history_buffer) > 1 or not len(self._history_buffer):
+        should_rebuild = (
+            (len(self._history_buffer) == 0 and len(self._raw_history_buffer) > 0)
+            or (
+                len(self._raw_history_buffer) > 1
+                and needs_mslp
+                and (
+                    not self._last_mslp_applied
+                    or self._last_mslp_temp is None
+                    or abs(temperature - self._last_mslp_temp) >= 0.5
+                )
+            )
+            or (len(self._raw_history_buffer) > 1 and not needs_mslp and self._last_mslp_applied)
+        )
+        if should_rebuild:
             self._history_buffer.clear()
             for ts, raw_p in self._raw_history_buffer.entries:
                 self._history_buffer.append(ts, corrector(raw_p))
+            self._last_mslp_temp = temperature
+            self._last_mslp_applied = needs_mslp
         else:
             self._history_buffer.append(now_dt, p_now)
 
@@ -360,6 +399,19 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
 
         await self._ledger.async_load()
 
+        station_baseline = self._ledger.station_baseline
+        if station_baseline is None:
+            baseline_points = [p for p in (p_now, p_6h, p_12h, p_24h) if p is not None]
+            if len(baseline_points) >= 2:
+                station_baseline = round(sum(baseline_points) / len(baseline_points), 1)
+
+        prev_data = getattr(self, "data", None)
+        previous_confidence = (
+            prev_data.confidence
+            if prev_data is not None and getattr(prev_data, "available", False)
+            else None
+        )
+
         observations = WeatherObservations(
             p_now=p_now,
             p_3h=p_3h,
@@ -380,6 +432,8 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             pressure_age_seconds=pressure_age_seconds,
             trend_rate_3h=trend_rate_3h,
             trend_r2=trend_r2,
+            station_baseline=station_baseline,
+            previous_confidence=previous_confidence,
             calibration_damping=self._ledger.damping,
             calibration_wind_factor=self._ledger.wind_factor,
             calibration_seasonal_factor=self._ledger.seasonal_factor,
@@ -417,6 +471,12 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         forecast_data.seasonal_factor = self._ledger.seasonal_factor
         forecast_data.precip_bias = self._ledger.precip_bias
         forecast_data.pressure_bias = self._ledger.pressure_bias
+        forecast_data.mae_6h = self._ledger.mae_6h
+        forecast_data.mae_12h = self._ledger.mae_12h
+        forecast_data.mae_24h = self._ledger.mae_24h
+        forecast_data.skill_score_24h = self._ledger.skill_score_24h
+        forecast_data.rain_accuracy = self._ledger.rain_accuracy
+        forecast_data.rain_brier_score = self._ledger.rain_brier_score
 
         self._fire_events(forecast_data)
 
@@ -558,14 +618,31 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         if not self.rain_id:
             return None
         state = self.hass.states.get(self.rain_id)
-        if not state or state.state in _INVALID_STATES:
+        if not state or state.state is None:
             return None
 
         raw = str(state.state).strip().lower()
-        if raw in ("on", "true", "wet", "rain", "raining"):
-            return True
-        if raw in ("off", "false", "dry"):
+        if raw in ("unknown", "unavailable", ""):
+            return None
+        if raw in ("off", "false", "dry", "none", "no", "clear", "no_rain"):
             return False
+        if raw in (
+            "on",
+            "true",
+            "wet",
+            "rain",
+            "raining",
+            "snow",
+            "snowing",
+            "drizzle",
+            "sleet",
+            "hail",
+            "rain and snow",
+            "mixed",
+        ) or any(
+            kw in raw for kw in ("rain", "snow", "drizzle", "sleet", "hail", "shower", "precip")
+        ):
+            return True
 
         try:
             val = float(raw)
@@ -594,13 +671,15 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
     @staticmethod
     def _pressure_age_seconds(pressure_state, now: datetime.datetime) -> float | None:
         """Return the age of the current pressure reading in seconds."""
-        last_updated = getattr(pressure_state, "last_updated", None)
-        if not isinstance(last_updated, datetime.datetime):
+        last_ts = getattr(pressure_state, "last_reported", None)
+        if not isinstance(last_ts, datetime.datetime):
+            last_ts = getattr(pressure_state, "last_updated", None)
+        if not isinstance(last_ts, datetime.datetime):
             return None
-        if last_updated.tzinfo is None:
-            last_updated = last_updated.replace(tzinfo=datetime.UTC)
+        if last_ts.tzinfo is None:
+            last_ts = last_ts.replace(tzinfo=datetime.UTC)
         try:
-            return max(0.0, (now - last_updated).total_seconds())
+            return max(0.0, (now - last_ts).total_seconds())
         except TypeError:
             return None
 
@@ -711,6 +790,7 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
 
     def _get_wind_speed(self) -> float | None:
         """Return wind speed in m/s using SpeedConverter or fallback."""
+        using_dedicated = bool(self.wind_speed_id)
         sensor_id = self.wind_speed_id or self.wind_id
         if not sensor_id:
             return None
@@ -719,9 +799,11 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             return None
 
         raw_val: float | None = None
-        try:
-            raw_val = float(state.state)
-        except (ValueError, TypeError):
+        if using_dedicated:
+            with contextlib.suppress(ValueError, TypeError):
+                raw_val = float(state.state)
+
+        if raw_val is None:
             for attr in ("wind_speed", "speed"):
                 val = state.attributes.get(attr)
                 if val is not None:
@@ -734,7 +816,14 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         if raw_val is None:
             return None
 
-        unit = state.attributes.get("unit_of_measurement")
+        unit = (
+            state.attributes.get("unit_of_measurement")
+            if using_dedicated
+            else (
+                state.attributes.get("wind_speed_unit")
+                or state.attributes.get("speed_unit")
+            )
+        )
         if unit and isinstance(unit, str):
             try:
                 return float(SpeedConverter.convert(raw_val, unit, UnitOfSpeed.METERS_PER_SECOND))
@@ -793,6 +882,7 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
                     now,
                     pressure_corrector=pressure_corrector or self._create_pressure_corrector(),
                     buffer=self._history_buffer,
+                    raw_buffer=self._raw_history_buffer,
                 )
                 for h, p in batch_results.items():
                     if p is not None:
