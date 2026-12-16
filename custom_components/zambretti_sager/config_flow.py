@@ -63,7 +63,6 @@ WIND_SPEED_SENSOR_SELECTOR = selector.EntitySelector(
 RAIN_SENSOR_SELECTOR = selector.EntitySelector(
     selector.EntitySelectorConfig(
         domain=["sensor", "binary_sensor"],
-        device_class=["moisture", "precipitation", "precipitation_intensity"],
     )
 )
 

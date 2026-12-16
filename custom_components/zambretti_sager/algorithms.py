@@ -561,7 +561,11 @@ def linear_pressure_trend(
         cur += step
     grid.append((grid_end, in_window[-1][1]))
 
-    points = grid if len(grid) >= 3 and (grid[-1][0] - grid[0][0]).total_seconds() >= 3600.0 else in_window
+    points = (
+        grid
+        if len(grid) >= 3 and (grid[-1][0] - grid[0][0]).total_seconds() >= 3600.0
+        else in_window
+    )
 
     first_ts = points[0][0]
     gspan_hours = (points[-1][0] - first_ts).total_seconds() / 3600.0

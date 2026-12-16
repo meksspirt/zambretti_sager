@@ -20,11 +20,16 @@ _LOGGER = logging.getLogger(__name__)
 STORAGE_VERSION = 1
 RECORD_INTERVAL = datetime.timedelta(hours=6)
 VERIFY_AFTER = datetime.timedelta(hours=24)
+RAIN_VERIFY_WINDOW = datetime.timedelta(hours=12)
 PRESSURE_HIT_TOLERANCE = 4.0
 CALIBRATION_PRESSURE_TOLERANCE = 2.0
 INTERMEDIATE_HIT_TOLERANCE = 2.5
-MAX_VOLATILITY_TOLERANCE = 6.5
-DIRECTIONAL_HIT_MAX_ERROR = 8.0
+PRESSURE_HIT_TOLERANCE_12H = 3.5
+SCORE_WEIGHT_6H = 0.30
+SCORE_WEIGHT_12H = 0.30
+SCORE_WEIGHT_24H = 0.20
+SCORE_WEIGHT_RAIN = 0.20
+HIT_SCORE_THRESHOLD = 0.5
 MIN_CALIBRATION_DELTA = 1.0
 MAX_RECORDS = 200
 MAX_ACCURACY_ENTRIES = 60
@@ -45,9 +50,9 @@ PRECIP_BIAS_MIN = -15.0
 PRECIP_BIAS_MAX = 15.0
 PRECIP_BIAS_STEP = 2.0
 PRESSURE_BIAS_DEFAULT = 0.0
-PRESSURE_BIAS_MIN = -6.0
-PRESSURE_BIAS_MAX = 6.0
-PRESSURE_BIAS_STEP = 0.5
+PRESSURE_BIAS_MIN = -2.0
+PRESSURE_BIAS_MAX = 2.0
+PRESSURE_BIAS_STEP = 0.1
 
 
 def _clamp(value: float, low: float, high: float, precision: int = 3) -> float:
@@ -83,6 +88,7 @@ class LedgerRecord:
     p_6h_observed: float | None = None
     p_12h_observed: float | None = None
     damping_used: float | None = None
+    score: float | None = None
 
 
 class ForecastLedger:
@@ -188,14 +194,16 @@ class ForecastLedger:
             ):
                 continue
             actual_p = record.predicted_p_24h + record.pressure_error
-            new_hit = self._evaluate_record_hit(
+            new_score = self._evaluate_record_score(
                 record,
                 actual_p,
                 record.actual_state,
                 record.rain_observed,
                 record.pressure_error,
             )
-            if new_hit != record.hit:
+            new_hit = new_score >= HIT_SCORE_THRESHOLD
+            if new_score != record.score or new_hit != record.hit:
+                record.score = new_score
                 record.hit = new_hit
                 self._dirty = True
 
@@ -311,7 +319,7 @@ class ForecastLedger:
         rain: bool | None,
         now: datetime.datetime,
     ) -> None:
-        """Record rain observations across all open 24-hour forecast windows."""
+        """Record rain observations across all open 12-hour precipitation windows."""
         await self.async_load()
         if rain is None:
             return
@@ -322,7 +330,7 @@ class ForecastLedger:
             if record.verified:
                 continue
             issued = self._parse_time(record.issued_at)
-            if issued is None or now < issued or now - issued >= VERIFY_AFTER:
+            if issued is None or now < issued or now - issued >= RAIN_VERIFY_WINDOW:
                 continue
             if rain is True and record.rain_observed is not True:
                 record.rain_observed = True
@@ -355,6 +363,55 @@ class ForecastLedger:
         return abs(pressure_error) <= effective_tolerance
 
     @classmethod
+    def _evaluate_record_score(
+        cls,
+        record: LedgerRecord,
+        actual_pressure: float,
+        actual_state: str | None,
+        rain_observed: bool | None,
+        pressure_error: float | None,
+    ) -> float:
+        """Evaluate weighted multi-horizon forecast score in [0.0, 1.0]."""
+        actual_severity = zambretti_severity(actual_state)
+        predicted_state = record.consensus_state or record.zambretti_state
+        predicted_severity = zambretti_severity(predicted_state)
+        if (
+            actual_state is not None
+            and predicted_severity is not None
+            and actual_severity is not None
+            and abs(predicted_severity - actual_severity) > 1
+        ):
+            return 0.0
+
+        weighted_hits = 0.0
+        total_weight = 0.0
+
+        if record.predicted_p_6h is not None and record.p_6h_observed is not None:
+            total_weight += SCORE_WEIGHT_6H
+            if abs(record.p_6h_observed - record.predicted_p_6h) <= INTERMEDIATE_HIT_TOLERANCE:
+                weighted_hits += SCORE_WEIGHT_6H
+
+        if record.predicted_p_12h is not None and record.p_12h_observed is not None:
+            total_weight += SCORE_WEIGHT_12H
+            if abs(record.p_12h_observed - record.predicted_p_12h) <= PRESSURE_HIT_TOLERANCE_12H:
+                weighted_hits += SCORE_WEIGHT_12H
+
+        if record.predicted_p_24h is not None and pressure_error is not None:
+            total_weight += SCORE_WEIGHT_24H
+            if cls._evaluate_pressure_hit(record, actual_pressure, pressure_error):
+                weighted_hits += SCORE_WEIGHT_24H
+
+        if rain_observed is not None and record.precip_probability is not None:
+            total_weight += SCORE_WEIGHT_RAIN
+            predicted_rain = record.precip_probability >= 50
+            if predicted_rain == rain_observed:
+                weighted_hits += SCORE_WEIGHT_RAIN
+
+        if total_weight <= 0.0:
+            return 1.0
+        return round(weighted_hits / total_weight, 4)
+
+    @classmethod
     def _evaluate_record_hit(
         cls,
         record: LedgerRecord,
@@ -363,26 +420,17 @@ class ForecastLedger:
         rain_observed: bool | None,
         pressure_error: float | None,
     ) -> bool:
-        """Evaluate overall forecast hit from pressure, state, and rain criteria."""
-        pressure_hit = cls._evaluate_pressure_hit(record, actual_pressure, pressure_error)
-
-        actual_severity = zambretti_severity(actual_state)
-        predicted_state = record.consensus_state or record.zambretti_state
-        predicted_severity = zambretti_severity(predicted_state)
-        state_hit = True
-        if (
-            actual_state is not None
-            and predicted_severity is not None
-            and actual_severity is not None
-        ):
-            state_hit = abs(predicted_severity - actual_severity) <= 1
-
-        rain_hit = True
-        if rain_observed is not None and record.precip_probability is not None:
-            predicted_rain = record.precip_probability >= 50
-            rain_hit = predicted_rain == rain_observed
-
-        return bool(pressure_hit and state_hit and rain_hit)
+        """Evaluate overall forecast hit from weighted multi-horizon score."""
+        return (
+            cls._evaluate_record_score(
+                record,
+                actual_pressure,
+                actual_state,
+                rain_observed,
+                pressure_error,
+            )
+            >= HIT_SCORE_THRESHOLD
+        )
 
     async def async_verify(
         self,
@@ -419,21 +467,21 @@ class ForecastLedger:
                 pressure_error = round(actual_pressure - record.predicted_p_24h, 2)
 
             observed_rain = record.rain_observed
-            if rain is True:
-                observed_rain = True
-            elif observed_rain is None:
+            if observed_rain is None:
                 observed_rain = rain
             if observed_rain is not None:
                 record.rain_observed = observed_rain
 
-            record.verified = True
-            record.hit = self._evaluate_record_hit(
+            score = self._evaluate_record_score(
                 record,
                 actual_pressure,
                 actual_state,
                 observed_rain,
                 pressure_error,
             )
+            record.verified = True
+            record.score = score
+            record.hit = score >= HIT_SCORE_THRESHOLD
             record.pressure_error = pressure_error
             record.actual_state = actual_state
             verified_count += 1
@@ -634,15 +682,20 @@ class ForecastLedger:
 
     @property
     def accuracy(self) -> int | None:
-        """Return the hit rate (0-100%) over recent verified forecasts."""
+        """Return the weighted accuracy (0-100%) over recent verified forecasts."""
         verified = [
-            record for record in self._records if record.verified and record.hit is not None
+            record
+            for record in self._records
+            if record.verified and (record.score is not None or record.hit is not None)
         ]
         if not verified:
             return None
         recent = verified[-MAX_ACCURACY_ENTRIES:]
-        hits = sum(1 for record in recent if record.hit)
-        return int(round(hits / len(recent) * 100))
+        scores = [
+            record.score if record.score is not None else (1.0 if record.hit else 0.0)
+            for record in recent
+        ]
+        return int(round(sum(scores) / len(scores) * 100))
 
     @property
     def last_hit(self) -> str | None:
@@ -860,7 +913,7 @@ class ForecastLedger:
                     self._precip_bias - PRECIP_BIAS_STEP, PRECIP_BIAS_MIN, PRECIP_BIAS_MAX, 1
                 )
 
-        # 5. Systematic 24h pressure bias
+        # 5. Systematic 24h pressure bias (slow adaptation with gentle mean reversion)
         if self.calibration_samples >= CALIBRATION_MIN_SAMPLES and pressure_diff is not None:
             if pressure_diff > CALIBRATION_PRESSURE_TOLERANCE:
                 self._pressure_bias = _clamp(
@@ -872,6 +925,14 @@ class ForecastLedger:
             elif pressure_diff < -CALIBRATION_PRESSURE_TOLERANCE:
                 self._pressure_bias = _clamp(
                     self._pressure_bias - PRESSURE_BIAS_STEP,
+                    PRESSURE_BIAS_MIN,
+                    PRESSURE_BIAS_MAX,
+                    2,
+                )
+            elif self._pressure_bias != 0.0:
+                decay = min(abs(self._pressure_bias), PRESSURE_BIAS_STEP)
+                self._pressure_bias = _clamp(
+                    self._pressure_bias - math.copysign(decay, self._pressure_bias),
                     PRESSURE_BIAS_MIN,
                     PRESSURE_BIAS_MAX,
                     2,

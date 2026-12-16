@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.5.1] - 2026-12-16
+
+### Forecast Accuracy & Precipitation Verification Fixes
+- **Weighted multi-horizon forecast accuracy (`ledger.py`)**: Replaced the strict 24h-only `pressure AND rain` binary scoring with a weighted multi-horizon score (`+6h` ±2.5 hPa = 30%, `+12h` ±3.5 hPa = 30%, `+24h` ±4.0–5.0 hPa = 20%, precipitation = 20%), with automatic retroactive re-scoring on load and `last_forecast_hit` based on `score >= 0.5`.
+- **12-hour precipitation verification window (`ledger.py`)**: Aligned `async_observe_rain()` with the 0–12h validity horizon of `calculate_precipitation_probability()` and prevented T+24h verification from overwriting a closed 12h dry window.
+- **All-precipitation sensor selection & trace noise filter (`config_flow.py`, `coordinator.py`)**: Removed the restrictive `device_class` filter from `RAIN_SENSOR_SELECTOR` so enum/string sensors like `sensor.openweathermap_precipitation_kind` (covering both rain and snow) are selectable in the UI, and added a trace intensity filter (`>= 0.2 mm/h` / `>= 0.008 in/h`) for `precipitation_intensity` sensors.
+- **Calmer `pressure_bias` calibration (`ledger.py`)**: Reduced `PRESSURE_BIAS_STEP` to `0.1 hPa`, tightened bounds to `[-2.0, +2.0] hPa`, and added gentle decay toward `0.0` on accurate forecasts so bias no longer chases synoptic waves.
+
+> **Upgrade Note**: If you configured a liquid-only rain sensor (such as `sensor.openweathermap_rain_intensity`), switch to a combined rain+snow sensor (such as `sensor.openweathermap_precipitation_kind`) in integration options and run `zambretti_sager.reset_calibration`.
+
 ## [2.5.0] - 2026-12-04
 
 ### Forecast Accuracy, Self-Calibration & Home Assistant Stability Overhaul

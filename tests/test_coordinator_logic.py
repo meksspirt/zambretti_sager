@@ -1140,7 +1140,9 @@ async def test_coordinator_skips_unnecessary_buffer_rebuild_and_preserves_raw_fa
         pressure_state if eid == "sensor.pressure" else None
     )
 
-    with patch.object(coord._history_buffer, "clear", wraps=coord._history_buffer.clear) as mock_clear:
+    with patch.object(
+        coord._history_buffer, "clear", wraps=coord._history_buffer.clear
+    ) as mock_clear:
         data = await coord._async_update_data()
         assert data.available is True
         assert mock_clear.call_count == 0
@@ -1252,15 +1254,37 @@ def test_coordinator_get_rain_string_precipitation_kind_and_intensity():
         mock_hass.states.get.return_value = MagicMock(state=state, attributes={})
         assert coord._get_rain() is expected
 
-    # Numerical precipitation_intensity (mm/h)
+    # Numerical precipitation_intensity (mm/h) filters trace drizzle/snow < 0.2 mm/h
     mock_hass.states.get.return_value = MagicMock(
         state="0",
         attributes={"device_class": "precipitation_intensity", "unit_of_measurement": "mm/h"},
     )
     assert coord._get_rain() is False
     mock_hass.states.get.return_value = MagicMock(
+        state="0.1",
+        attributes={"device_class": "precipitation_intensity", "unit_of_measurement": "mm/h"},
+    )
+    assert coord._get_rain() is False
+    mock_hass.states.get.return_value = MagicMock(
+        state="0.2",
+        attributes={"device_class": "precipitation_intensity", "unit_of_measurement": "mm/h"},
+    )
+    assert coord._get_rain() is True
+    mock_hass.states.get.return_value = MagicMock(
         state="0.4",
         attributes={"device_class": "precipitation_intensity", "unit_of_measurement": "mm/h"},
+    )
+    assert coord._get_rain() is True
+
+    # Imperial intensity (in/h) filters trace < 0.008 in/h
+    mock_hass.states.get.return_value = MagicMock(
+        state="0.004",
+        attributes={"device_class": "precipitation_intensity", "unit_of_measurement": "in/h"},
+    )
+    assert coord._get_rain() is False
+    mock_hass.states.get.return_value = MagicMock(
+        state="0.01",
+        attributes={"device_class": "precipitation_intensity", "unit_of_measurement": "in/h"},
     )
     assert coord._get_rain() is True
 

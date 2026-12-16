@@ -66,6 +66,8 @@ BUFFER_WARM_HOURS = 25
 HISTORY_FALLBACK_INTERVAL = datetime.timedelta(minutes=15)
 PRESSURE_WATCHER_MIN_INTERVAL = datetime.timedelta(seconds=60)
 PRESSURE_UNAVAILABLE_GRACE = datetime.timedelta(minutes=15)
+MIN_PRECIP_RATE_MMH = 0.2
+MIN_PRECIP_RATE_INH = 0.008
 
 _INVALID_STATES = frozenset({"unknown", "unavailable", "none", ""})
 
@@ -666,6 +668,11 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
                 return val > 0
             return val > prev
 
+        is_rate = device_class == "precipitation_intensity" or unit in ("mm/h", "in/h")
+        if is_rate:
+            threshold = MIN_PRECIP_RATE_INH if unit == "in/h" else MIN_PRECIP_RATE_MMH
+            return val >= threshold
+
         return val > 0
 
     @staticmethod
@@ -819,10 +826,7 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         unit = (
             state.attributes.get("unit_of_measurement")
             if using_dedicated
-            else (
-                state.attributes.get("wind_speed_unit")
-                or state.attributes.get("speed_unit")
-            )
+            else (state.attributes.get("wind_speed_unit") or state.attributes.get("speed_unit"))
         )
         if unit and isinstance(unit, str):
             try:
