@@ -1,6 +1,6 @@
 # Configuration
 
-The integration is configured through a **Config Flow** — the setup wizard in the Home Assistant UI.
+The integration is configured through a **Config Flow** in the Home Assistant UI and can be updated at any time via **Configure** (Options Flow) or **Reconfigure**.
 
 ---
 
@@ -8,83 +8,87 @@ The integration is configured through a **Config Flow** — the setup wizard in 
 
 **Settings → Devices & Services → Add Integration → Zambretti and Sager**
 
-| Parameter | Required | Description |
-|---|---|---|
-| **Pressure sensor** | ✅ | Atmospheric pressure sensor (hPa). Supports `device_class: atmospheric_pressure` or `pressure` |
-| **Wind direction sensor** | ❌ | Wind direction in degrees. Improves the Sager forecast |
-| **Wind speed sensor** | ❌ | Wind speed. Used in the card and sensor attributes |
-| **Temperature sensor** | ❌ | Temperature for accurate sea level pressure correction |
-| **Humidity sensor** | ❌ | Humidity for precipitation probability calculation |
-| **Rain sensor** | ❌ | Optional binary/rain sensor used by the forecast verification ledger |
-| **Rapid drop threshold** | ❌ | 3-hour pressure fall that triggers `pressure_falling_rapidly` (default 1.6 hPa) |
-| **Storm precipitation threshold** | ❌ | Precipitation probability for `storm_warning` (default 75%) |
-| **Frost temperature threshold** | ❌ | Temperature for `frost_risk` (default 2 °C) |
-| **Fog humidity threshold** | ❌ | Humidity required with the fog model for `fog_risk` (default 95%) |
-| **Location (map)** | ✅ | Weather station coordinates — used for altitude detection |
-| **Sea level correction** | ❌ | Enable if your pressure sensor measures absolute (station) pressure |
-
-By default, the map is pre-filled with coordinates from your Home Assistant configuration.
+| Parameter | Required | Selector / Allowed | Description |
+|---|---|---|---|
+| **Pressure sensor** | ✅ | `sensor` (`atmospheric_pressure`, `pressure`) | Barometric pressure sensor (`hPa`, `mbar`, `Pa`, `kPa`, `mmHg`, `inHg`, `bar`, `psi`). |
+| **Wind direction sensor** | ❌ | `sensor` (any domain `sensor`) | Wind bearing in degrees (`0–360°`, state or `wind_bearing`/`wind_degrees`/`bearing`/`degrees` attribute) or 16-point compass string (`N`, `NNE`, `SW`, …). Improves Zambretti and Sager forecasts. |
+| **Wind speed sensor** | ❌ | `sensor` (`device_class: wind_speed`) | Wind speed (`m/s`, `km/h`, `mph`, `kn`, `ft/s`). Used for wind chill, fog probability, precipitation tuning, and the card. |
+| **Temperature sensor** | ❌ | `sensor` (`device_class: temperature`) | Outdoor temperature (`°C`, `°F`, `K`) for MSLP reduction, apparent temperature, dew point, cloud base, snow probability, and frost risk. |
+| **Humidity sensor** | ❌ | `sensor` (`device_class: humidity`) | Outdoor relative humidity (`%`) for precipitation probability, dew point, fog probability, cloud base, heat index, and stratus override. |
+| **Rain / precipitation sensor** | ❌ | `sensor` or `binary_sensor` | Optional precipitation truth sensor used by the 12-hour verification window (binary, enum/string, cumulative counter, or intensity rate). |
+| **Rapid drop threshold** | ❌ | `0.3–10.0` (step `0.1` `hPa/3h`, default `1.6`) | 3-hour pressure fall that triggers `binary_sensor.*_pressure_falling_rapidly` and `storm_warning`. |
+| **Storm precipitation threshold** | ❌ | `30–100` (step `1` `%`, default `75`) | Minimum precipitation probability required for `binary_sensor.*_storm_warning`. |
+| **Frost temperature threshold** | ❌ | `-20.0–10.0` (step `0.1` `°C`, default `2.0`) | Temperature at or below which `binary_sensor.*_frost_risk` turns on. |
+| **Fog humidity threshold** | ❌ | `70.0–100.0` (step `1.0` `%`, default `95.0`) | Minimum humidity required (with `fog_probability ≥ 50%`) for `binary_sensor.*_fog_risk`. |
+| **Enable sea level correction** | ❌ | boolean (default `false`) | Enable if your sensor reports **absolute** station pressure above sea level. |
+| **Location (map)** | ❌ | map coordinates | Pre-filled with your Home Assistant home coordinates; used for hemisphere detection and altitude lookup. |
 
 ---
 
-## Sea level pressure correction
+## Rain / precipitation sensor support
 
-Enable this if your sensor measures **absolute** (station) pressure rather than mean sea level pressure (MSLP/QNH).
+The rain sensor selector intentionally allows any `sensor` or `binary_sensor` without a restrictive `device_class`, so all common weather integrations work out of the box (`_get_rain()` in `coordinator.py`):
 
-When enabled, the integration:
+| Sensor Type | Accepted Values / Behaviour |
+|---|---|
+| **Binary / Boolean** | `"on"`, `"true"`, `"wet"` → `True`; `"off"`, `"false"`, `"dry"`, `"none"`, `"no"`, `"clear"`, `"no_rain"` → `False`. |
+| **String / Enum** (e.g. `sensor.openweathermap_precipitation_kind`) | `"None"` / `"Clear"` → `False`; `"Rain"`, `"Snow"`, `"Drizzle"`, `"Sleet"`, `"Hail"`, `"Rain and Snow"`, `"Mixed"`, or substrings (`rain`, `snow`, `drizzle`, `sleet`, `hail`, `shower`, `precip`) → `True`. |
+| **Cumulative Counter** (`state_class: total` / `total_increasing`, or `device_class: precipitation` in `mm`/`cm`/`in`) | Detects active precipitation by positive delta since the previous cycle (handles midnight counter resets). |
+| **Intensity / Rate** (`device_class: precipitation_intensity` or `mm/h` / `in/h`) | Applies a trace noise filter: active when `≥ 0.2 mm/h` (or `≥ 0.008 in/h`). |
+| **Generic Numeric** | Active when value `> 0`. |
 
-1. Fetches **altitude** from the [Open-Elevation API](https://open-elevation.com) using map coordinates
-2. Applies the **barometric formula** with temperature compensation (if a temperature sensor is configured):
+---
 
-```
+## Sea level pressure correction & altitude resolution
+
+Enable **Sea Level Pressure Correction** if your barometer reports **absolute** (station) pressure rather than mean sea level pressure (MSLP/QNH).
+
+### Automatic MSLP/QNH protection
+If the pressure sensor's `entity_id` contains `sea_level`, `sealevel`, `mslp`, `relative`, `qnh`, or `barometric` — or its `pressure_type`/`sensor_type`/`type` attribute contains `sea`, `relative`, or `mslp` — the integration logs a warning and skips altitude reduction to prevent double conversion.
+
+### Local-First altitude resolution (`elevation.py`)
+Station altitude `h` is resolved in this order and persisted in the config entry:
+
+1. **Persisted entry elevation** (skipped if legacy `0 m` with coordinates present, triggering one-time re-resolution).
+2. **Local Home Assistant elevation** — if coordinates match `hass.config.latitude/longitude` within `0.005°` and `hass.config.elevation > 0`.
+3. **External APIs** (only when needed for custom coordinates): **Open-Elevation API** first, then **Open-Meteo Elevation API** fallback (cached in memory).
+4. **Fallback** to `hass.config.elevation`.
+
+When enabled, pressure is reduced using:
+
+```text
 P_sea = P_abs / (1 − (0.0065 × h) / (T + 0.0065 × h + 273.15))^5.257
 ```
-
-> Altitude is fetched **once** at integration startup. Make sure HA has internet access.
-
-If your sensor already reports sea level pressure (names often include `sea_level`, `mslp`, `qnh`), you can **leave correction disabled**.
 
 ---
 
 ## Multiple instances
 
-You can add multiple integration instances for different weather stations. Each instance is tied to a **unique pressure sensor**.
+You can add multiple integration instances for different weather stations. Each instance is keyed by a unique `pressure_sensor` (`unique_id = zambretti_sager_<pressure_sensor>`).
 
 ---
 
-## Changing settings
+## Changing settings (Configure / Reconfigure)
 
-**Settings → Devices & Services → Zambretti and Sager → Configure**
-
-You can change:
-
-- Sensors (pressure, wind, temperature, humidity, rain)
-- Alert thresholds (rapid fall, storm precipitation, frost temperature, fog humidity)
-- Map coordinates
-- Sea level correction toggle
-
-After changing the pressure sensor, pressure trend history will start accumulating from scratch.
+- **Settings → Devices & Services → Zambretti and Sager → Configure** (Options Flow) or **⋮ → Reconfigure**.
+- Both flows share the same schema: sensors, alert thresholds, sea level correction toggle, and map coordinates.
+- Updating coordinates clears the cached elevation so it is re-resolved once on reload.
+- Changing the pressure sensor resets the in-memory pressure history buffers and warms them from the Recorder.
 
 ---
 
-## Alert thresholds
+## Verification ledger & `reset_calibration` service
 
-All four alert thresholds are optional and default to meteorologically conservative values:
+Issued forecasts are stored in `.storage/zambretti_sager.<entry_id>.ledger` (at most every 6 hours, up to 200 records).
 
-| Option | Default | Used by |
-|---|---|---|
-| `falling_rapid_threshold` | `1.6` hPa/3h | `binary_sensor.pressure_falling_rapidly` |
-| `storm_precip_threshold` | `75` % | `binary_sensor.storm_warning` |
-| `frost_temp_threshold` | `2.0` °C | `binary_sensor.frost_risk` |
-| `fog_humidity_threshold` | `95.0` % | `binary_sensor.fog_risk` |
+To clear verification history and restore all 5 adaptive calibration parameters (`adaptive_damping = 0.65`, `wind_factor = 1.0`, `seasonal_factor = 1.0`, `precip_bias = 0.0%`, `pressure_bias = 0.0 hPa`), call the service:
 
-Because options trigger an integration reload, changing a threshold immediately recreates the alert entities with the new values.
-
----
-
-## Forecast verification ledger
-
-The ledger stores issued forecasts in `.storage/zambretti_sager.<entry_id>.ledger` at most once every six hours. After 24 hours each record is verified and contributes to `sensor.forecast_accuracy_24h` and the adaptive damping exponent. Deleting the config entry removes the whole device and its stored forecasts.
+```yaml
+service: zambretti_sager.reset_calibration
+# Optional: target a specific config entry
+# data:
+#   entry_id: "01JABC123DEF456GHI789"
+```
 
 ---
 
@@ -94,9 +98,9 @@ From `manifest.json`:
 
 | Dependency | Purpose |
 |---|---|
-| `recorder` | Pressure history for trend calculation |
-| `frontend` | Lovelace card registration |
-| `http` | HTTP service for card static files |
-| `lovelace` | Dashboard integration |
+| `recorder` | Historical pressure warm-up and fallback queries |
+| `frontend` | Lovelace card module registration |
+| `http` | Serving bundled card and editor JavaScript files |
+| `lovelace` | Storage-mode resource management |
 
-Make sure **recorder** is enabled and storing states from your pressure sensor.
+Ensure **recorder** is enabled and not excluding your pressure sensor.

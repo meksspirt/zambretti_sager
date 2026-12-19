@@ -1,80 +1,44 @@
 # Zambretti & Sager Weather Forecaster
 
-Classic barometric weather forecasting for Home Assistant. No cloud, no API keys — just your local sensors.
+Classic local barometric weather forecasting for Home Assistant with a built-in Lovelace card. No cloud API keys required — just your local sensors.
 
 ## What does it do?
 
-Provides weather forecasts based on barometric pressure trends using two proven algorithms:
+Provides local short-term weather forecasts by combining classic barometric algorithms with modern trend smoothing and self-verification:
 
-- **Zambretti** — analyzes pressure changes over 3 hours, produces 32 different forecasts
-- **Sager** — uses current pressure and wind direction for a quick three-state prediction
+- **Zambretti Forecast** — 27 localized states from the 32-point scale based on 3-hour pressure trends, season, and wind direction
+- **Sager Weathercaster** — pressure-zone, 3-hour trend, and hemisphere-aware wind-quadrant forecast (11 states)
+- **Extended Horizons (`+6h`, `+12h`, `+24h`)** — multi-window rate blending, 15-minute resampled regression, and exponential synoptic decay
+- **Native `weather` Entity** — hourly (`+6h`, `+12h`, `+24h`) and daily (`+24h`) forecasts, night mode, snow/sleet/fog mapping, and low-cloud stratus detection (`RH` + `LCL`)
+- **22 Sensors & 4 Alert Binary Sensors** — precipitation, snow, and fog probabilities; apparent temperature; cloud base (LCL); barometric stress; WMO tendency; sea-level & station pressure; `forecast_confidence`; `model_divergence`; and alerts for rapid pressure drops, storms, frost, and fog
+- **Weighted Verification Ledger & Self-Calibration** — scores forecasts across `+6h`, `+12h`, `+24h`, and a 12-hour precipitation window, tuning 5 station parameters automatically (`zambretti_sager.reset_calibration` service included)
+- **Device Triggers & Bus Events** — automation triggers for forecast changes, horizon updates, and rapid pressure drops
+- **21 Locales** — full Home Assistant and Lovelace card localization
 
-Extended forecasts for **6h, 12h, and 24h** ahead, plus a **precipitation probability** sensor.
+## Built-in Lovelace Card
 
-The integration now also provides:
+An interactive Lovelace card (`Modern`, `Compact Tile`, and `Vintage Aneroid Barometer` styles) with a visual editor is **bundled and registered automatically** — no manual resource setup needed in Storage mode.
 
-- **Ensemble consensus** of Zambretti, Sager, and least-squares regression, with a `model_divergence` sensor and a 0–100% `forecast_confidence` score
-- **Dew-point refinement** with `snow_probability` and `fog_probability`
-- **Self-verifying forecasts** — a persistent 24-hour ledger reports `forecast_accuracy_24h` and `last_forecast_hit`
-- **Adaptive calibration** — the extrapolation damping exponent tunes itself from verified outcomes
-- **Alert binary sensors** for rapid pressure falls, storms, frost, and fog, with configurable thresholds
-- **Device triggers and bus events** for forecast, horizon, and pressure-drop changes
+After installing via HACS and restarting Home Assistant, add the card from the UI card picker or via YAML:
 
-## Why use it?
+```yaml
+type: custom:zambretti-weather-card
+```
 
-- Works fully offline with your local weather station
-- No API keys or cloud services required
-- Based on meteorological methods used for over 100 years
-- Automatic altitude correction for accurate sea-level pressure conversion
-- Supports **English and Russian** — UI adapts to your Home Assistant language setting
-
-## What's new in v1.7.0
-
-- 🐛 Bug fixes for Sager forecast, pressure units, and sea level correction
-- ✅ Sensors go unavailable when pressure data is missing
-- 🔒 Config flow prevents duplicate integrations
-
-## Previous: v1.4.0
-
-- 🌐 Full localization support (English + Russian)
-- 🧹 Removed built-in card — cleaner, lighter integration
-- ⚙️ Removed unused frontend and HTTP dependencies
-
-## Setup
-
-1. Install via HACS
-2. Add the integration under **Settings → Devices & Services**
-3. Select your pressure, wind, and temperature sensors
-4. Click on the map to set your location
-5. Enable sea level correction if needed
-
-Six sensors are created automatically and grouped under one device.
+Sibling entities are discovered automatically via the Home Assistant entity registry. Override `entity_zambretti` in the visual editor or YAML only if you run multiple stations.
 
 ## Requirements
 
-- Barometric pressure sensor (hPa)
-- Wind direction sensor (degrees, optional but recommended for Sager)
-- Temperature sensor (optional, for altitude correction)
+- Home Assistant `2024.1.0` or newer
+- Barometric pressure sensor (`hPa`, `mbar`, `Pa`, `kPa`, `mmHg`, `inHg`, `bar`, `psi`)
+- Optional: wind direction, wind speed, outdoor temperature, outdoor humidity, and rain/precipitation sensors
 
-## Custom Lovelace Card
+## Setup
 
-An iOS-style weather widget card is **included and registered automatically** — no manual resource setup needed.
+1. Install via HACS and restart Home Assistant
+2. Add the integration under **Settings → Devices & Services → Add Integration → Zambretti and Sager**
+3. Select your pressure sensor and any optional sensors
+4. Confirm your station coordinates on the map and enable **Sea Level Pressure Correction** if your sensor reports absolute station pressure
+5. Optionally adjust alert thresholds via **Configure**
 
-After installing the integration via HACS and restarting Home Assistant, just add the card to any dashboard:
-
-```yaml
-type: custom:zambretti-weather-card
-```
-
-That's it. All entity IDs use defaults (`sensor.zambretti_forecast`, etc.). Override them only if you renamed the entities:
-
-```yaml
-type: custom:zambretti-weather-card
-entity_zambretti: sensor.zambretti_forecast
-entity_sager: sensor.sager_forecast
-entity_6h: sensor.zambretti_forecast_6h
-entity_12h: sensor.zambretti_forecast_12h
-entity_24h: sensor.zambretti_forecast_24h
-entity_precip: sensor.precipitation_probability
-language: auto   # "en" | "ru" | "auto"
-```
+27 entities (1 `weather`, 22 `sensor`, 4 `binary_sensor`) are created automatically under a single device. See the [GitHub Wiki](https://github.com/meksspirt/zambretti_sager/wiki) for full documentation.

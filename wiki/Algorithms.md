@@ -1,180 +1,157 @@
 # Forecasting Algorithms
 
-The integration uses two classic barometric pressure forecasting methods — no external weather APIs required.
+The integration combines classic barometric methods (**Zambretti** and **Sager**) with uniform-grid regression, damped multi-window extrapolation, ensemble consensus, physical atmospheric calculations, and closed-loop self-calibration — all running locally with zero external weather APIs.
 
 ---
 
-## Zambretti Algorithm
+## 1. Zambretti Algorithm
 
-Developed by **Negretti and Zambra** in the early 1900s. Used in mechanical barometer forecasters.
+Developed by **Negretti & Zambra (~1915)** for mechanical barometer forecasters (`calculate_zambretti_index` in `algorithms.py`).
 
-### How it works
+### Trend classification (`ΔP = P_now − P_3h`)
 
-1. Measures **pressure change** over the last **~3 hours** (ΔP in hPa)
-2. ΔP is classified into one of three trends:
+| Trend | 3-Hour Delta (`ΔP`) | Zambretti Index Range | Formula (`p_eff` in hPa) |
+|---|---|---|---|
+| **Falling** | `≤ −1.6 hPa` | `1 – 9` | `round(127 − 0.12 · p_eff)`, clamped `[1, 9]` |
+| **Steady** | `−1.6 < ΔP < +1.6 hPa` | `10 – 19` | `round(144 − 0.13 · p_eff)`, clamped `[10, 19]` |
+| **Rising** | `≥ +1.6 hPa` | `20 – 32` | `round(185 − 0.16 · p_eff)`, clamped `[20, 32]` |
 
-| Trend | ΔP (hPa over ~3 h) |
-|---|---|
-| **Falling** | ≤ −1.6 |
-| **Steady** | −1.6 … +1.6 |
-| **Rising** | ≥ +1.6 |
+Strict group-level clamping prevents high-pressure readings from overflowing across trend windows.
 
-3. Based on the trend and current pressure, one of **32 weather descriptions** is selected
+### Seasonal & wind adjustments (`p_eff`)
+- **Seasonal offset** (`±1.0 hPa × seasonal_factor`): summer (`+1`, Jun–Aug in Northern Hemisphere / Dec–Feb in Southern Hemisphere), winter (`−1`), transition months (`0`).
+- **Wind offset** (`±1.5 hPa × wind_factor`): polar/continental winds (`N`/`NE` in Northern Hemisphere, `S`/`SE` in Southern) add `+1.5 hPa`; equatorial/oceanic winds (`S`/`SW` in Northern, `N`/`NW` in Southern) subtract `−1.5 hPa`.
 
-### Extended forecasts (6h / 12h / 24h)
-
-For future forecasts, the integration:
-
-- Reads historical pressure from the **recorder** for the corresponding interval
-- Scales the trend proportionally to the forecast horizon
-- When history is insufficient, uses the best available window and extrapolates
-
-### Data sources
-
-- Current pressure — from the configured sensor
-- History — from the **Home Assistant Recorder** database
-- When no history is available, ΔP = 0 (steady) and sensors show a forecast immediately
+The resulting index maps to 27 unique localized forecast states (plus `stable` fallback).
 
 ---
 
-## Sager Algorithm
+## 2. Sager Algorithm
 
-Developed by meteorologist **Raymond Sager**. Simpler approach using pressure, trend, and wind direction.
+Developed by meteorologist **Raymond M. Sager** (`calculate_sager_forecast` in `algorithms.py`).
 
-### Pressure zones
+### Inputs
+1. **Pressure zone**:
+   - `> 1020 hPa` → **Fair**
+   - `1005 – 1020 hPa` → **Changeable**
+   - `< 1005 hPa` → **Unsettled**
+2. **3-hour pressure trend (`classify_pressure_trend`)**:
+   - `rising_rapidly`: `≥ +1.4 hPa`
+   - `rising_slowly`: `+0.7 to +1.4 hPa`
+   - `steady`: `−0.7 to +0.7 hPa`
+   - `falling_slowly`: `−1.4 to −0.7 hPa`
+   - `falling_rapidly`: `≤ −1.4 hPa`
+3. **Wind quadrant** (`northerly`, `easterly`, `southerly`, `westerly`) from 8-point compass (`N, NE, E, SE, S, SW, W, NW`), with meridional inversion (`northerly ↔ southerly`) when `latitude < 0`.
 
-| Pressure | Zone |
-|---|---|
-| **> 1020 hPa** | Fair |
-| **< 1005 hPa** | Unsettled |
-| **1005–1020 hPa** | Changeable |
-
-### Trend classification (Sager)
-
-| Trend | ΔP (hPa) |
-|---|---|
-| Rising rapidly | ≥ +1.4 |
-| Rising slowly | ≥ +0.7 |
-| Steady | −0.7 … +0.7 |
-| Falling slowly | ≤ −0.7 |
-| Falling rapidly | ≤ −1.4 |
-
-### Forecast matrix
-
-**Fair (> 1020 hPa):**
-- Rising → Fair, improving
-- Falling → Fair, tending to deteriorate
-- Steady → Fair, no important change
-
-**Unsettled (< 1005 hPa):**
-- Falling → Unsettled, rain likely
-- Rising → Unsettled, probably improving
-- Steady → Unsettled, rain at times
-
-**Changeable (1005–1020 hPa):**
-- Rising rapidly → Changeable, becoming fairer
-- Falling rapidly → Changeable, more unsettled
-- Rising slowly → Variable, slowly improving
-- Falling slowly → Variable, slowly deteriorating
-- Steady → Variable, some change
-
-### Wind direction
-
-Wind is converted from degrees to compass points: **N, NE, E, SE, S, SW, W, NW**
+Outputs 11 localized Sager states.
 
 ---
 
-## Precipitation probability
+## 3. Uniform-Grid Linear Pressure Trend (`linear_pressure_trend`)
 
-Calculated based on:
+To eliminate burst skew and 1-hPa integer quantization noise from Recorder state-change logs:
 
-- **Pressure trend** — falling pressure increases probability
-- **Current pressure** — low pressure increases probability
-- **Humidity** (if sensor configured) — high humidity increases probability
-
-Result: a value from **0–100%**.
+1. Readings in the last `6` hours are resampled onto a uniform **15-minute grid** via linear interpolation across gaps up to `8` hours.
+2. A **recency-weighted least-squares line** (`w = 1 + 0.8 · (x / span)²`) fits the grid points.
+3. Outputs `(trend_rate_3h, trend_r2)` — the 3-hour slope (`hPa/3h`) and coefficient of determination `R² ∈ [0, 1]`.
 
 ---
 
-## Sea level correction
+## 4. Extended Extrapolations (`+6h`, `+12h`, `+24h`)
 
-If the sensor measures absolute pressure at altitude *h* meters, forecasts will be inaccurate without correction.
+`calculate_extrapolations` (`algorithms.py`) replaces naive linear extrapolation with a multi-stage synoptic model:
 
-### Barometric formula
-
-```
-P_sea = P_abs / (1 − (0.0065 × h) / (T + 0.0065 × h + 273.15))^5.257
-```
-
-Where:
-- `P_abs` — absolute pressure (hPa)
-- `h` — altitude above sea level (m)
-- `T` — temperature (°C)
-
-Altitude is determined via the **Open-Elevation API** using map coordinates.
+1. **Multi-window rate blending** (in `hPa/3h`) using `r12 = (P_now − P_12h)/4`, `r6 = (P_now − P_6h)/2`, `trend_rate_3h`, and `r3 = P_now − P_3h`:
+   - `+6h`: `0.40·r12 + 0.35·r6 + 0.15·reg + 0.10·r3`
+   - `+12h`: `0.50·r12 + 0.30·r6 + 0.15·reg + 0.05·r3`
+   - `+24h`: `0.55·r12 + 0.25·r6 + 0.15·reg + 0.05·r3`
+2. **`R²` confidence scaling** applied to **all horizons**:
+   - `+6h`: `0.55 + 0.45·R²`
+   - `+12h`: `0.50 + 0.50·R²`
+   - `+24h`: `0.45 + 0.55·R²`
+3. **Wave exhaustion**: attenuates continuing trends during deep anomalies (`|P_now − baseline| > 12 hPa`) or large 12h moves (`> 6 hPa`).
+4. **Station baseline reversion**: for `|anomaly| > 16 hPa`, gently pulls `+12h`/`+24h` toward `station_baseline` (up to `±4 hPa`), while avoiding pulling down steady/rising anticyclones (`anomaly > 0` and `r3 ≥ −0.3`).
+5. **Exponential synoptic decay**:
+   ```text
+   f(t) = (τ / 3) · (1 − exp(−t / τ)),   τ = 20 · α   (α ∈ [0.3, 1.0], default 0.65)
+   ```
+   plus calibrated `pressure_bias` (`0.5×` at `+12h`, `1.0×` at `+24h`), clamped to `[950, 1060] hPa`.
 
 ---
 
-## Ensemble consensus
+## 5. Ensemble Consensus & Confidence
 
-Three estimators vote on the forecast severity (0 = settled, 5 = stormy):
+### Ensemble Consensus (`calculate_consensus_forecast`)
+Three models vote by coarse severity (`0` = settled, `5` = stormy):
 
 | Model | Weight | Basis |
 |---|---|---|
-| Zambretti | 0.4 | 3-hour pressure change and current pressure |
-| Sager | 0.3 | 6-hour trend, pressure zone, and wind quadrant |
-| Least-squares regression | 0.3 | Smoothed 6-hour pressure slope and R² |
+| **Zambretti** | `0.4` | 3-hour delta + sea-level pressure |
+| **Sager** | `0.3` | 3-hour trend + pressure zone + wind quadrant |
+| **Regression** | `0.3` | Zambretti evaluated with `trend_rate_3h` |
 
-The weighted severity selects the nearest available Zambretti state (`consensus_state`). The spread between the three severities becomes `sensor.model_divergence` (0–100%). A wide spread lowers `sensor.forecast_confidence`.
+Selects the nearest candidate state (`consensus_state`) and computes `model_divergence = round((max_sev − min_sev) / 5 · 100)`.
 
-## Confidence score
+### Forecast Confidence (`calculate_forecast_confidence`)
+Starts at `40` and adjusts for:
+- Present `p_now`, `p_6h`, `p_12h`, `p_24h` (`+10` each), wind (`+7`), humidity (`+5`)
+- `trend_r2` (`+5` if `≥ 0.5`, `−5` if `< 0.2`)
+- Zambretti vs Sager severity agreement (`+5` on match, up to `−30` on `≥ 2` diff) and `model_divergence` (up to `−20`)
+- Pressure sample age (`last_reported`: `−10` >15m, `−20` >30m, `−35` >2h)
+- Out-of-bounds physical pressure (`−15` outside `[950, 1060] hPa`)
 
-`forecast_confidence` starts at 40 points and adjusts for:
+Quantized to `5%` increments with `4%` hysteresis to avoid Recorder churn.
 
-- available 6h, 12h, and 24h pressure history,
-- wind direction and humidity availability,
-- regression quality (R²),
-- agreement between Zambretti and Sager,
-- model divergence,
-- pressure sample age (stale samples are penalised),
-- physically implausible pressure values.
+---
 
-The result is clamped to 0–100%.
+## 6. Atmospheric, Comfort & Stratus Models
 
-## Dew-point refinement
+- **Precipitation Probability** (`0–100%`): Combines sea-level pressure tier (`5–90%`), 3h trend modifier (`−35%` to `+30%`, with extra `−10%` rear-of-cyclone clearing when `P < 1010` and `ΔP ≥ +1.6`), humidity (`−15%` to `+15%`), Magnus dew-point spread (`−10%` to `+10%`), wind speed (`+10%` at `≥ 12 m/s`, `−5%` calm high pressure), and calibrated `precip_bias`.
+- **Dew Point** (`°C`): Magnus formula (`a = 17.62`, `b = 243.12`).
+- **Snow Probability** (`0–100%`): `100%` of precip prob at `T ≤ 1.0 °C`, linear ramp to `0%` at `T ≥ 3.5 °C`.
+- **Fog Probability** (`0–100%`): Combines humidity (`≥ 85–98%`), dew-point spread (`≤ 0.5–3.0 °C`), nighttime cooling (`+10`), and low wind (`< 1.0 m/s` → `+15`, `> 6.0 m/s` → `−20`).
+- **Apparent Temperature** (`°C`): Environment Canada/NOAA Wind Chill (`T ≤ 10 °C`, wind `≥ 4.8 km/h`), Rothfusz Heat Index (`T ≥ 26.7 °C`, `RH ≥ 40%`), or dry-bulb `T`.
+- **Cloud Base / LCL** (`m`): Espy's formula `round(125 · max(0, T − T_dew))`.
+- **Barometric Stress** (`0–100%`): Combines `|ΔP_3h|`, `|ΔP_24h|`, and regression instability `(1 − R²)` when `|ΔP_3h| ≥ 0.5`.
+- **WMO Tendency Code (`0–8`)**: Uses `P_3h`, `P_1.5h`, and `P_now` (`WMO_STEADY_EPSILON = 0.3 hPa`) per WMO code table 0200.
+- **Low-Cloud Stratus Override** (`weather.py`): Upgrades `sunny`/`clear-night` current condition to `cloudy` (`RH ≥ 85%`, `LCL ≤ 400 m`) or `partlycloudy` (`RH ≥ 75%`, `LCL ≤ 700 m`).
 
-Using the Magnus formula:
+---
+
+## 7. Sea Level Correction & History Buffer
+
+When enabled for an absolute barometer (`pressure_util.py`, `coordinator.py`):
 
 ```text
-γ = ln(RH / 100) + (17.62 × T) / (243.12 + T)
-Td = (243.12 × γ) / (17.62 − γ)
+P_sea = P_abs / (1 − (0.0065 × h) / (T + 0.0065 × h + 273.15))^5.257
 ```
 
-The dew-point spread (`T − Td`) adjusts precipitation probability. `snow_probability` scales rain probability by temperature (full probability at ≤ 1 °C, zero at ≥ 3.5 °C, linear in between). `fog_probability` combines high humidity, a small dew-point spread, and low wind.
+Raw pressure readings are kept in `_raw_history_buffer` (`25h` capacity) and reduced to `_history_buffer` using current outdoor temperature (rebuilt only on startup, MSLP toggle, or `ΔT ≥ 0.5 °C`), preventing diurnal temperature swings from creating false pressure trends. Quiet intervals are resolved by `20`-minute nearest-point matching or bracketed linear interpolation across gaps up to `8` hours (`history.py`).
 
-## WMO tendency code
+---
 
-The integration reports the WMO 3-hour pressure tendency code (`0–8`) using the net 3-hour change and, when available, the 1.5-hour pressure to distinguish accelerating, decelerating, and reversible tendencies.
+## 8. Weighted Verification Ledger & Closed-Loop Self-Calibration
 
-## Forecast verification ledger
+`ForecastLedger` (`ledger.py`) persists up to `200` records (recording at most once every `6` hours):
 
-Each forecast is recorded at most once every six hours and verified 24 hours later. A hit requires:
+1. Captures observed pressures at `+6h` (`5.0–7.5h`) and `+12h` (`11.0–13.5h`).
+2. Tracks precipitation over a **12-hour window** (`RAIN_VERIFY_WINDOW = 12h`).
+3. Verifies at `T+24h` using weighted criteria:
+   - `+6h` pressure within `±2.5 hPa` (**30%**)
+   - `+12h` pressure within `±3.5 hPa` (**30%**)
+   - `+24h` pressure within `±4.0–5.0 hPa` (**20%**)
+   - Precipitation (`precip_probability ≥ 50%` vs `rain_observed`, **20%**)
+   - Marks `hit` when `score ≥ 0.5` (and severity error `≤ 1`).
 
-- 24-hour pressure error ≤ 2 hPa,
-- observed severity within one step of the forecast,
-- optional rain sensor agreement with the predicted rain probability (≥ 50% = rain).
+After `CALIBRATION_MIN_SAMPLES = 3` verified records, 5 parameters self-tune (closed-loop):
 
-The ledger keeps the most recent 200 records and reports a rolling hit rate over up to 60 verified forecasts.
-
-## Adaptive calibration
-
-Verified 24-hour trends adjust the damping exponent used by `calculate_extrapolations`:
-
-- actual change larger than predicted → damping +0.02,
-- actual change smaller than predicted → damping −0.02,
-- clamped to `[0.45, 0.85]`; flat trends (< 1 hPa predicted) are ignored.
-
-The current value is exposed as `sensor.adaptive_damping`.
+| Parameter | Range (Default) | Method |
+|---|---|---|
+| `adaptive_damping` | `0.45 – 0.85` (`0.65`, step `0.02`) | Weighted RMSE minimization over `+24h` (`1.0`) and `+6h` (`0.5`) |
+| `wind_factor` | `0.25 – 1.75` (`1.0`, step `0.05`) | Strictly from observed rain or weather truth (`actual_state`) |
+| `seasonal_factor` | `0.25 – 1.75` (`1.0`, step `0.05`) | Strictly from observed rain or weather truth (`actual_state`) |
+| `precip_bias` | `−15.0 – +15.0 %` (`0.0`, step `2.0%`) | From 12h precipitation hits/misses |
+| `pressure_bias` | `−2.0 – +2.0 hPa` (`0.0`, step `0.1 hPa`) | Nudges when `|24h error| > 2.0 hPa`; decays toward `0.0` otherwise |
 
 ---
 
@@ -182,16 +159,6 @@ The current value is exposed as `sensor.adaptive_damping`.
 
 | Limitation | Explanation |
 |---|---|
-| Local forecast | Algorithms do not account for fronts, satellites, or radar |
-| Trend delay | Requires ~3 hours of pressure history for an accurate trend |
-| Altitude | Open-Elevation is queried once at startup |
-| Accuracy | Works best with a stable, reliable pressure sensor |
-
-> Zambretti and Sager are **short-term** forecasts (hours, not days). For multi-day forecasts, use standard HA weather integrations.
-
----
-
-## History
-
-- **Zambretti** — Negretti & Zambra, ~1915, mechanical barometer forecasters
-- **Sager** — Raymond Sager, simplified table for field meteorologists
+| Local forecast | Barometric methods do not ingest radar, satellite imagery, or NWP frontal maps |
+| Trend warm-up | Full accuracy requires `3–24h` of pressure history in Recorder or memory buffer |
+| Short-term horizon | Designed for `3–24` hour synoptic trends rather than multi-day outlooks |

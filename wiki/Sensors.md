@@ -1,81 +1,115 @@
-# Sensors
+# Sensors & Entities
 
-The integration creates **19 sensors**, **4 binary sensors**, and **1 weather entity** grouped under a single **Weather Forecaster** device.
+Each configured station creates **27 entities** grouped under a single **Service** device (named after your pressure sensor's `friendly_name`, or `Weather Station`):
 
----
+- **1** `weather` entity
+- **15** primary `sensor` entities
+- **7** diagnostic `sensor` entities (`EntityCategory.DIAGNOSTIC`)
+- **4** alert `binary_sensor` entities
 
-## Entity list
-
-| Sensor / Entity | Entity ID (example) | Description |
-|---|---|---|
-| **Weather Station** | `weather.weather_station` | Native Home Assistant weather entity with forecasts |
-| **Zambretti Forecast** | `sensor.zambretti_forecast` | Current detailed forecast (1 of 32 states) |
-| **Sager Forecast** | `sensor.sager_forecast` | Simplified forecast from pressure and wind |
-| **Zambretti Forecast 6h** | `sensor.zambretti_forecast_6h` | Forecast 6 hours ahead |
-| **Zambretti Forecast 12h** | `sensor.zambretti_forecast_12h` | Forecast 12 hours ahead |
-| **Zambretti Forecast 24h** | `sensor.zambretti_forecast_24h` | Forecast 24 hours ahead |
-| **Precipitation Probability** | `sensor.precipitation_probability` | Chance of precipitation, 0-100% |
-| **Snow Probability** | `sensor.snow_probability` | Chance precipitation falls as snow, 0-100% |
-| **Fog Probability** | `sensor.fog_probability` | Fog likelihood from humidity, dew point, and wind, 0-100% |
-| **Forecast Confidence** | `sensor.forecast_confidence` | Combined data-quality and model-agreement score, 0-100% |
-| **Sea Level Pressure** | `sensor.sea_level_pressure` | Sea-level corrected pressure in hPa |
-| **Station Pressure** | `sensor.station_pressure` | Raw station pressure as reported, in hPa |
-| **Pressure Trend (3h)** | `sensor.pressure_trend_3h` | Pressure change over 3 hours, in hPa |
-| **Pressure Change (24h)** | `sensor.pressure_change_24h` | Pressure change over 24 hours, in hPa |
-| **WMO Pressure Tendency** | `sensor.wmo_tendency_code` | WMO tendency code 0-8 |
-| **Model Divergence** | `sensor.model_divergence` | Disagreement between the three forecast models, 0-100% |
-| **Forecast Accuracy (24h)** | `sensor.forecast_accuracy_24h` | Verified 24-hour hit rate, 0-100% |
-| **Last Forecast Hit** | `sensor.last_forecast_hit` | `hit` or `miss` for the latest verified forecast |
-| **Adaptive Damping** | `sensor.adaptive_damping` | Self-calibrated extrapolation damping exponent |
-| **Last Update** | `sensor.last_update` | Timestamp of the last successful coordinator refresh |
-| **Pressure Falling Rapidly** | `binary_sensor.pressure_falling_rapidly` | Rapid 3-hour pressure drop alert |
-| **Storm Warning** | `binary_sensor.storm_warning` | Storm conditions alert |
-| **Frost Risk** | `binary_sensor.frost_risk` | Temperature at or below the frost threshold |
-| **Fog Risk** | `binary_sensor.fog_risk` | High humidity with high fog probability |
-
-> Exact entity IDs depend on your HA configuration. Look for the **Weather Forecaster** device in **Settings → Devices & Services**.
+> Exact entity IDs depend on your device name and Home Assistant language. Check **Settings → Devices & Services → Zambretti and Sager** to inspect all entities for your station.
 
 ---
 
-## Native Weather Entity (`weather.weather_station`)
+## Weather Entity (1)
 
-The integration exposes a standard Home Assistant `weather` platform entity.
+| Entity | Domain | Condition / Units | Description |
+|---|---|---|---|
+| **Weather Station** | `weather` | HA conditions (`sunny`, `clear-night`, `partlycloudy`, `cloudy`, `rainy`, `snowy`, `snowy-rainy`, `fog`, `lightning-rainy`) · `°C`, `hPa`, `%`, `m/s` | Native Home Assistant `WeatherEntity` supporting `FORECAST_HOURLY` (`+6h`, `+12h`, `+24h`) and `FORECAST_DAILY` (`+24h`) via `weather.get_forecasts`. Exposes `native_temperature`, `native_apparent_temperature`, `native_dew_point`, `native_pressure`, `native_humidity`, `native_wind_speed`, and `wind_bearing`. |
 
-- **Supported Features**: `FORECAST_HOURLY`, `FORECAST_DAILY` (`WeatherEntityFeature`)
-- **Supported Service**: Works with the native `weather.get_forecasts` service call in Home Assistant.
-- **Attributes**:
-  - `condition` — mapped HA weather state (`sunny`, `partlycloudy`, `rainy`, `lightning-rainy`, etc.)
-  - `temperature` / `pressure` / `humidity` — current metrics
-  - `wind_speed` — automatically converted from input sensor units (`km/h`, `mph`, `knots`) to native `m/s`
-  - `wind_bearing` — wind direction in degrees (0–360°) or converted compass direction
-  - `forecast` — 6h, 12h, and 24h forecast objects containing predicted pressure and conditions
+### Weather condition resolution (`weather.py`)
+1. Maps consensus state (`consensus_state or zambretti_state`) to a base HA condition (`sunny` becomes `clear-night` when `is_night` is true).
+2. Upgrades `rainy`/`lightning-rainy` to `snowy` (`T ≤ 1.0 °C` or `snow_probability ≥ 60%`) or `snowy-rainy` (`T < 3.5 °C` and `snow_probability ≥ 25%`).
+3. Upgrades non-wet conditions to `fog` when `fog_probability ≥ 70%`.
+4. **Low-cloud stratus override** (current condition only): upgrades `sunny`/`clear-night` to `cloudy` when `RH ≥ 85%` and `cloud_base ≤ 400 m`, or `partlycloudy` when `RH ≥ 75%` and `cloud_base ≤ 700 m`.
+5. Hourly/daily forecasts compute per-horizon `is_night` (via `sun.sun` `next_rising`/`next_setting`) and per-horizon `precipitation_probability`.
 
 ---
 
-## Main sensor attributes
+## Primary Sensors (15)
 
-The **Zambretti Forecast** sensor exposes additional attributes:
+| Sensor | Translation Key | Device Class / Unit | Description |
+|---|---|---|---|
+| **Zambretti Forecast** | `zambretti_forecast` | `enum` (27 states) | Current Zambretti weather prediction for the next ~12h, plus observation/consensus attributes and `pressure_sensor`. |
+| **Sager Forecast** | `sager_forecast` | `enum` (11 states) | Wind-enhanced Sager Weathercaster forecast (pressure zone + 3h trend + wind quadrant). |
+| **Zambretti Forecast 6h** | `zambretti_forecast_6h` | `enum` (27 states) | `+6h` extrapolated Zambretti state; attribute `predicted_pressure_hpa`. |
+| **Zambretti Forecast 12h** | `zambretti_forecast_12h` | `enum` (27 states) | `+12h` extrapolated Zambretti state; attribute `predicted_pressure_hpa`. |
+| **Zambretti Forecast 24h** | `zambretti_forecast_24h` | `enum` (27 states) | `+24h` extrapolated Zambretti state; attribute `predicted_pressure_hpa`. |
+| **Sea Level Pressure** | `sea_level_pressure` | `atmospheric_pressure` (`hPa`) | Temperature-compensated sea-level pressure (or raw pressure when MSLP correction is disabled/bypassed). |
+| **Pressure Trend (3h)** | `pressure_trend_3h` | `pressure` (`hPa`) | Temperature-compensated sea-level pressure change over the last 3 hours (`ΔP_3h`). |
+| **Pressure Change (24h)** | `pressure_change_24h` | `pressure` (`hPa`) | Temperature-compensated sea-level pressure change over the last 24 hours (`ΔP_24h`). |
+| **Precipitation Probability** | `precipitation_probability` | `%` (`0–100`) | Estimated 0–12h precipitation probability from pressure, 3h trend, humidity, dew-point spread, wind speed, and `precip_bias`. |
+| **Snow Probability** | `snow_probability` | `%` (`0–100`) | Likelihood precipitation falls as snow (`Unavailable` if no temperature sensor is configured). |
+| **Fog Probability** | `fog_probability` | `%` (`0–100`) | Fog likelihood from humidity, dew-point spread, wind speed, and nighttime (`Unavailable` if temp/humidity missing). |
+| **Apparent Temperature** | `apparent_temperature` | `temperature` (`°C`) | Feels-like temperature via Wind Chill (`T ≤ 10 °C`, wind `≥ 4.8 km/h`) or Rothfusz Heat Index (`T ≥ 26.7 °C`, `RH ≥ 40%`); `Unavailable` if no temperature sensor. |
+| **Cloud Base (LCL)** | `cloud_base` | `distance` (`m`) | Estimated cumulus cloud base height via Espy's formula `125 × (T − T_dew)`; `Unavailable` if temp or humidity missing. |
+| **Barometric Stress** | `barometric_stress` | `%` (`0–100`) | Biometeorological load index combining 3h pressure rate, 24h swing, and regression instability (`1 − R²`). |
+| **Forecast Confidence** | `forecast_confidence` | `%` (`0–100`) | Data completeness, `R²`, inter-model agreement, pressure freshness, and plausibility score (quantized to 5% with 4% hysteresis). |
+
+---
+
+## Diagnostic Sensors (7)
+
+All diagnostic sensors carry `EntityCategory.DIAGNOSTIC`:
+
+| Sensor | Translation Key | Device Class / Unit | Description |
+|---|---|---|---|
+| **Station Pressure** | `station_pressure` | `atmospheric_pressure` (`hPa`) | Raw station pressure before sea-level reduction. |
+| **WMO Pressure Tendency** | `wmo_tendency_code` | `0–8` (code) | WMO code table 0200 3-hour tendency characteristic; exposes `tendency` attribute. |
+| **Model Divergence** | `model_divergence` | `%` (`0–100`) | Spread between Zambretti, Sager, and pressure regression severities (`0%` = full agreement). |
+| **Forecast Accuracy (24h)** | `forecast_accuracy_24h` | `%` (`0–100`, initially `Unknown`) | Rolling weighted multi-horizon score over up to 60 verified forecasts. Attributes: `calibration_samples`, `adaptive_damping`, `mae_6h`, `mae_12h`, `mae_24h`, `skill_score_24h`, `rain_accuracy`, `rain_brier_score`. |
+| **Last Forecast Hit** | `last_forecast_hit` | `enum` (`hit` / `miss`, initially `Unknown`) | Result of the latest verified forecast (`hit` when weighted score `≥ 0.5`). |
+| **Adaptive Damping** | `adaptive_damping` | `0.45–0.85` (default `0.65`) | Self-calibrated damping exponent; attributes expose `calibration_samples`, `wind_factor`, `seasonal_factor`, `precip_bias`, and `pressure_bias`. |
+| **Last Update** | `last_update` | `timestamp` | UTC timestamp of the latest successful forecast calculation. |
+
+---
+
+## Alert Binary Sensors (4)
+
+| Binary Sensor | Translation Key | Device Class | Trigger Condition & Attributes |
+|---|---|---|---|
+| **Pressure Falling Rapidly** | `pressure_falling_rapidly` | `problem` | `delta_3h ≤ −falling_rapid_threshold` (default `1.6 hPa/3h`). Attrs: `delta_3h`, `threshold`. |
+| **Storm Warning** | `storm_warning` | `safety` | `precip_probability ≥ storm_precip_threshold` (default `75%`) **and** (`delta_3h ≤ −falling_rapid_threshold` or consensus/Zambretti severity `≥ 4`). Attrs: `precipitation_probability`, `threshold`, `zambretti_state`, `consensus_state`. |
+| **Frost Risk** | `frost_risk` | `cold` | `temperature ≤ frost_temp_threshold` (default `2.0 °C`); `Unknown` when no temperature sensor is configured. Attrs: `temperature`, `threshold`, `snow_probability`. |
+| **Fog Risk** | `fog_risk` | `problem` | `humidity ≥ fog_humidity_threshold` (default `95.0%`) **and** `fog_probability ≥ 50%`; `Unknown` when temp/humidity missing. Attrs: `fog_probability`, `humidity`, `humidity_threshold`, `dew_point`. |
+
+---
+
+## Main sensor (`Zambretti Forecast`) attributes
+
+`Zambretti Forecast` exposes full diagnostic telemetry (protected from Recorder DB bloat via `_unrecorded_attributes`):
 
 | Attribute | Description |
 |---|---|
-| `pressure` | Current pressure (hPa) |
-| `pressure_trend` | Trend: `falling`, `steady`, `rising` |
-| `pressure_delta` | Pressure change over ~3 h (hPa) |
-| `wind_direction` | Wind direction (N, NE, E, …) |
-| `wind_speed` | Wind speed (if sensor configured) |
-| `altitude` | Altitude above sea level (m) |
-| `sager_forecast` | Sager forecast key |
-| `precipitation_probability` | Precipitation probability (%) |
+| `pressure_hpa` | Current sea-level (or configured) pressure (`hPa`) |
+| `pressure_3h_ago` | Pressure 3 hours ago (`hPa`) |
+| `pressure_delta_3h` | 3-hour pressure change (`hPa`) |
+| `trend` | Human-readable trend (`↑↑ Rising Fast`, `↑ Rising`, `→ Steady`, `↓ Falling`, `↓↓ Falling Fast`) |
+| `pressure_sensor` | Source barometer `entity_id` (used by the Lovelace card for history queries) |
+| `station_pressure_hpa` | Raw station pressure (`hPa`, when available) |
+| `pressure_6h_ago` / `pressure_12h_ago` / `pressure_24h_ago` | Historical pressures (`hPa`, when available) |
+| `pressure_change_24h` | 24-hour pressure change (`hPa`, when available) |
+| `trend_rate_3h` / `trend_r2` | 6-hour least-squares regression slope (`hPa/3h`) and `R²` |
+| `altitude_m` | Resolved station altitude (`m`) |
+| `temperature` / `apparent_temperature` / `dew_point` | Temperatures in `°C` (when temperature/humidity configured) |
+| `humidity_%` | Relative humidity (`%`, when configured) |
+| `cloud_base_m` | LCL cloud base (`m`, when temperature & humidity configured) |
+| `barometric_stress` | Barometric stress index (`0–100%`) |
+| `wind_direction` / `wind_degrees` / `wind_speed` | Compass string, bearing (`°`), and speed (`m/s`) |
+| `consensus_state` / `model_divergence` / `confidence` | Ensemble consensus state, divergence (`%`), and confidence (`%`) |
+| `wmo_tendency_code` | WMO code `0–8` |
+| `rain` | Current boolean precipitation state (when rain sensor configured) |
+| `is_night` | `true` when `sun.sun` elevation `< 0` |
 
 ---
 
-## 32 Zambretti states
+## Zambretti Forecast States (32-point scale → 27 unique keys)
 
-States are returned as **translation keys** (e.g. `settled_fine`, `stormy_much_rain`). The card and UI translate them to the selected language.
+States are returned as translation keys and localized by Home Assistant and the card.
 
 ### Falling pressure (1–9)
 
-| # | Key | Label |
+| # | Key | English Label |
 |---|---|---|
 | 1 | `settled_fine` | Settled Fine |
 | 2 | `fine_weather` | Fine Weather |
@@ -85,11 +119,11 @@ States are returned as **translation keys** (e.g. `settled_fine`, `stormy_much_r
 | 6 | `unsettled_rain_later` | Unsettled, Rain Later |
 | 7 | `rain_at_times_worse_later` | Rain, Worse Later |
 | 8 | `rain_at_times_becoming_very_unsettled` | Rain, Very Unsettled |
-| 9 | `very_unsettled_rain` | Very Unsettled, Rain |
+| 9 | `stormy_much_rain` | Stormy, Heavy Rain |
 
 ### Steady pressure (10–19)
 
-| # | Key | Label |
+| # | Key | English Label |
 |---|---|---|
 | 10 | `settled_fine` | Settled Fine |
 | 11 | `fine_weather` | Fine Weather |
@@ -104,7 +138,7 @@ States are returned as **translation keys** (e.g. `settled_fine`, `stormy_much_r
 
 ### Rising pressure (20–32)
 
-| # | Key | Label |
+| # | Key | English Label |
 |---|---|---|
 | 20 | `settled_fine` | Settled Fine |
 | 21 | `fine_weather` | Fine Weather |
@@ -120,11 +154,13 @@ States are returned as **translation keys** (e.g. `settled_fine`, `stormy_much_r
 | 31 | `stormy_possibly_improving` | Stormy, May Improve |
 | 32 | `stormy_much_rain` | Stormy, Heavy Rain |
 
+*(Plus `stable` as a fallback state in `ZAMBRETTI_OPTIONS`.)*
+
 ---
 
-## Sager states
+## Sager Forecast States (11 keys)
 
-| Key | Description |
+| Key | English Label |
 |---|---|
 | `sager_fair_improving` | Fair, improving |
 | `sager_fair_tending_to_deteriorate` | Fair, tending to deteriorate |
@@ -140,29 +176,47 @@ States are returned as **translation keys** (e.g. `settled_fine`, `stormy_much_r
 
 ---
 
-## Using in automations
+## Device Triggers, Bus Events & Services
 
-Example trigger when weather deteriorates:
+### Device triggers & bus events
+
+| Trigger Type | Bus Event | Payload |
+|---|---|---|
+| `forecast_changed` | `zambretti_sager_forecast_changed` | `entry_id`, `old_state`, `new_state`, `trend_label`, `confidence` |
+| `horizon_changed` | `zambretti_sager_forecast_horizon_changed` | `entry_id`, `changes` (`6h`, `12h`, `24h` old/new) |
+| `pressure_drop` | `zambretti_sager_pressure_drop_alert` | `entry_id`, `pressure`, `delta_3h`, `threshold` |
+
+### Service
+- `zambretti_sager.reset_calibration` — optional `entry_id` field; clears stored ledger records and resets all 5 calibration parameters (`adaptive_damping`, `wind_factor`, `seasonal_factor`, `precip_bias`, `pressure_bias`).
+
+---
+
+## Automation examples
+
+Alert when weather deteriorates or a storm warning triggers:
 
 ```yaml
 trigger:
   - platform: state
-    entity_id: sensor.zambretti_forecast
-    to:
-      - "very_unsettled_rain"
-      - "stormy_much_rain"
-      - "rain_at_frequent_intervals"
+    entity_id: binary_sensor.weather_station_storm_warning
+    to: "on"
 action:
-  - service: notify.mobile_app
+  - action: notify.mobile_app
     data:
-      message: "Zambretti forecast: weather deteriorating — {{ trigger.to_state.state }}"
+      title: "Storm Warning"
+      message: >
+        Forecast: {{ states('sensor.weather_station_zambretti_forecast') }},
+        Precipitation probability: {{ states('sensor.weather_station_precipitation_probability') }}%
 ```
 
-Example for high precipitation probability:
+React to the `zambretti_sager_pressure_drop_alert` bus event:
 
 ```yaml
 trigger:
-  - platform: numeric_state
-    entity_id: sensor.precipitation_probability
-    above: 70
+  - platform: event
+    event_type: zambretti_sager_pressure_drop_alert
+action:
+  - action: notify.mobile_app
+    data:
+      message: "Rapid pressure drop: {{ trigger.event.data.delta_3h }} hPa/3h"
 ```
