@@ -7,6 +7,9 @@
     "http",
     "lovelace"
   ],
+  "categories": [
+    "weather_alerts.forecasts"
+  ],
   "codeowners": [
     "@meksspirt"
   ],
@@ -19,5 +22,5 @@
     "custom_components.zambretti_sager"
   ],
   "requirements": [],
-  "version": "2.5.1"
+  "version": "2.5.2"
 }

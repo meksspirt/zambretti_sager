@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.5.2] - 2026-12-26
+
+### HACS Validation
+- Added `"categories": ["weather_alerts.forecasts"]` to `manifest.json` (in hassfest alphabetical order) to resolve the HACS `integration_categories` warning.
+
 ## [2.5.1] - 2026-12-16
 
 ### Forecast Accuracy & Precipitation Verification Fixes
