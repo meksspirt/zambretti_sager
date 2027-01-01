@@ -34,32 +34,41 @@ _HPA_UNITS = frozenset(
 
 
 def calculate_sea_level_pressure(pressure, temperature, altitude):
-    """Calculate sea-level pressure from absolute pressure using the barometric formula.
+    """Calculate sea-level pressure from absolute pressure using the PDAS/WMO standard atmosphere.
 
     Args:
         pressure: Absolute station pressure in hPa.
-        temperature: Current temperature in °C.
+        temperature: Temperature in °C (prefer 12-hour rolling mean when available).
         altitude: Station altitude in meters.
 
     Returns:
         Sea-level pressure in hPa.
 
-    Uses the standard atmosphere approximation:
-        P_sea = P_abs / (1 - (0.0065 * h) / (T + 0.0065 * h + 273.15))^5.257
+    Uses geopotential height H = (R_e * h) / (R_e + h) and the standard atmosphere
+    lapse-rate formula:
+        P_0 = P_s * (T_0 / T_s)^(g_0 / (R_d * L)),   T_0 = T_s + L * H
 
-    Falls back to a simple lapse rate correction if the formula yields
-    an invalid factor (e.g., at very high altitudes).
+    Falls back to a simple lapse rate correction if the computed temperatures
+    are non-physical (e.g. non-positive Kelvin).
     """
     if altitude is None or altitude == 0:
         return pressure
 
-    factor = 1 - (0.0065 * altitude) / (temperature + 0.0065 * altitude + 273.15)
+    r_earth = 6356766.0
+    if r_earth + altitude <= 0:
+        return pressure + (altitude / 8.3)
 
-    if factor <= 0:
+    lapse_rate = 0.0065
+    exponent = 5.255877
+    geopotential_h = (r_earth * altitude) / (r_earth + altitude)
+    t_station_k = temperature + 273.15
+    t_sea_k = t_station_k + lapse_rate * geopotential_h
+
+    if t_station_k <= 0 or t_sea_k <= 0:
         # Fallback: approximate 1 hPa per 8.3 m
         return pressure + (altitude / 8.3)
 
-    return pressure / (factor**5.257)
+    return pressure * ((t_sea_k / t_station_k) ** exponent)
 
 
 def _normalize_pressure_value(value: float, unit: str | None, entity_id: str) -> float:

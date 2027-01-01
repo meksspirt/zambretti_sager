@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Tröskel för snabbt tryckfall",
           "storm_precip_threshold": "Nederbördströskel för stormvarning",
           "frost_temp_threshold": "Temperaturtröskel för frostrisk",
-          "fog_humidity_threshold": "Fuktighetströskel för dimrisk"
+          "fog_humidity_threshold": "Fuktighetströskel för dimrisk",
+          "cloud_sensor": "Molnighets- / ljussensor (valfritt)"
         },
         "data_description": {
           "pressure_sensor": "Välj din barometriska trycksensor",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Tryckfall under 3 timmar (hPa) som utlöser varningen för snabbt fall",
           "storm_precip_threshold": "Nederbördssannolikhet (%) över vilken en stormvarning utfärdas",
           "frost_temp_threshold": "Temperatur (°C) vid eller under vilken frostrisk rapporteras",
-          "fog_humidity_threshold": "Relativ luftfuktighet (%) som krävs med dimmodellen för en dimvarning"
+          "fog_humidity_threshold": "Relativ luftfuktighet (%) som krävs med dimmodellen för en dimvarning",
+          "cloud_sensor": "Valfritt: molnighet (%) eller dagsljus-/instrålningssensor för Sager himmeltillstånd"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Tröskel för snabbt tryckfall",
           "storm_precip_threshold": "Nederbördströskel för stormvarning",
           "frost_temp_threshold": "Temperaturtröskel för frostrisk",
-          "fog_humidity_threshold": "Fuktighetströskel för dimrisk"
+          "fog_humidity_threshold": "Fuktighetströskel för dimrisk",
+          "cloud_sensor": "Molnighets- / ljussensor (valfritt)"
         },
         "data_description": {
           "pressure_sensor": "Välj din barometriska trycksensor",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Tryckfall under 3 timmar (hPa) som utlöser varningen för snabbt fall",
           "storm_precip_threshold": "Nederbördssannolikhet (%) över vilken en stormvarning utfärdas",
           "frost_temp_threshold": "Temperatur (°C) vid eller under vilken frostrisk rapporteras",
-          "fog_humidity_threshold": "Relativ luftfuktighet (%) som krävs med dimmodellen för en dimvarning"
+          "fog_humidity_threshold": "Relativ luftfuktighet (%) som krävs med dimmodellen för en dimvarning",
+          "cloud_sensor": "Valfritt: molnighet (%) eller dagsljus-/instrålningssensor för Sager himmeltillstånd"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Tröskel för snabbt tryckfall",
           "storm_precip_threshold": "Nederbördströskel för stormvarning",
           "frost_temp_threshold": "Temperaturtröskel för frostrisk",
-          "fog_humidity_threshold": "Fuktighetströskel för dimrisk"
+          "fog_humidity_threshold": "Fuktighetströskel för dimrisk",
+          "cloud_sensor": "Molnighets- / ljussensor (valfritt)"
         },
         "data_description": {
           "pressure_sensor": "Välj din barometriska trycksensor",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Tryckfall under 3 timmar (hPa) som utlöser varningen för snabbt fall",
           "storm_precip_threshold": "Nederbördssannolikhet (%) över vilken en stormvarning utfärdas",
           "frost_temp_threshold": "Temperatur (°C) vid eller under vilken frostrisk rapporteras",
-          "fog_humidity_threshold": "Relativ luftfuktighet (%) som krävs med dimmodellen för en dimvarning"
+          "fog_humidity_threshold": "Relativ luftfuktighet (%) som krävs med dimmodellen för en dimvarning",
+          "cloud_sensor": "Valfritt: molnighet (%) eller dagsljus-/instrålningssensor för Sager himmeltillstånd"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Konfigurationspost",
           "description": "Valfri post. Återställer alla stationer om den utelämnas."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Exportera verifieringslogg",
+      "description": "Exportera lagrade verifieringsposter och specifikationsmetadata som JSON eller CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurationspost",
+          "description": "Valfri post att exportera. Exporterar alla stationer om den utelämnas."
+        },
+        "format": {
+          "name": "Format",
+          "description": "Utdataformat: json eller csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Hämta synoptisk sammanfattning",
+      "description": "Returnera en strukturerad JSON-sammanfattning med 24h tryckförlopp, vindvridning och mätvärden.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurationspost",
+          "description": "Valfri post att fråga. Returnerar alla stationer om den utelämnas."
         }
       }
     }

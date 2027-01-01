@@ -599,6 +599,153 @@ def linear_pressure_trend(
     return round(slope * 3.0, 3), round(r_squared, 2)
 
 
+def local_solar_hours(
+    timestamp: datetime.datetime,
+    longitude: float | None = None,
+) -> float:
+    """Return local mean solar time in decimal hours [0, 24)."""
+    utc_dt = timestamp.astimezone(datetime.UTC) if timestamp.tzinfo is not None else timestamp
+    utc_hours = utc_dt.hour + utc_dt.minute / 60.0 + utc_dt.second / 3600.0
+    return (utc_hours + (longitude or 0.0) / 15.0) % 24.0
+
+
+def calculate_semidiurnal_tide_hpa(
+    timestamp: datetime.datetime | None,
+    latitude: float | None,
+    longitude: float | None,
+) -> float:
+    """Estimate the S2 semi-diurnal barometric tide anomaly in hPa.
+
+    Peaks near 10:00 and 22:00 local solar time with latitude-dependent
+    amplitude A(phi) = 1.16 * cos^3(phi) hPa.
+    """
+    if timestamp is None or latitude is None or longitude is None:
+        return 0.0
+    lat_rad = math.radians(max(-90.0, min(90.0, latitude)))
+    amplitude = 1.16 * (math.cos(lat_rad) ** 3)
+    solar_h = local_solar_hours(timestamp, longitude)
+    return round(amplitude * math.cos(2.0 * math.pi * (solar_h - 10.0) / 12.0), 3)
+
+
+def calculate_tide_adjusted_delta_3h(
+    delta_3h: float,
+    timestamp: datetime.datetime | None,
+    latitude: float | None,
+    longitude: float | None,
+) -> float:
+    """Remove the estimated S2 semi-diurnal tide contribution from a 3h delta."""
+    if timestamp is None or latitude is None or longitude is None:
+        return round(delta_3h, 2)
+    tide_now = calculate_semidiurnal_tide_hpa(timestamp, latitude, longitude)
+    tide_3h = calculate_semidiurnal_tide_hpa(
+        timestamp - datetime.timedelta(hours=3), latitude, longitude
+    )
+    return round(delta_3h - (tide_now - tide_3h), 2)
+
+
+def is_morning_solar_window(
+    timestamp: datetime.datetime | None,
+    longitude: float | None = None,
+) -> bool:
+    """Return True inside the 07:30-10:30 local solar window centered on 09:00."""
+    if timestamp is None:
+        return False
+    solar_h = local_solar_hours(timestamp, longitude)
+    return 7.5 <= solar_h <= 10.5
+
+
+def classify_sky_state(
+    *,
+    rain: bool | None = None,
+    humidity: float | None = None,
+    cloud_base: int | None = None,
+    fog_probability: int | None = None,
+    cloud_coverage: float | None = None,
+) -> str | None:
+    """Synthesize a Sager sky state from local sensors.
+
+    Returns one of 'clear', 'partly_cloudy', 'mostly_cloudy', 'overcast',
+    'precipitation', or None when no relevant inputs are available.
+    """
+    if rain is True:
+        return "precipitation"
+    if cloud_coverage is not None:
+        if cloud_coverage >= 85.0:
+            return "overcast"
+        if cloud_coverage >= 60.0:
+            return "mostly_cloudy"
+        if cloud_coverage >= 25.0:
+            return "partly_cloudy"
+        return "clear"
+    if humidity is not None:
+        if (fog_probability is not None and fog_probability >= 70) or (
+            humidity >= 90.0 and (cloud_base is None or cloud_base <= 400)
+        ):
+            return "overcast"
+        if humidity >= 80.0 and (cloud_base is None or cloud_base <= 700):
+            return "mostly_cloudy"
+        if humidity >= 65.0 or (cloud_base is not None and cloud_base <= 1200):
+            return "partly_cloudy"
+        return "clear"
+    return None
+
+
+def calculate_sager_completeness(
+    *,
+    wind_degrees: float | None = None,
+    wind_evolution: str | None = None,
+    sky_state: str | None = None,
+) -> float:
+    """Return fraction (0.25-1.0) of Sager input dimensions currently available."""
+    return (
+        0.25
+        + (0.25 if wind_degrees is not None else 0.0)
+        + (0.25 if wind_evolution is not None else 0.0)
+        + (0.25 if sky_state is not None else 0.0)
+    )
+
+
+def get_applicability_warnings(
+    latitude: float | None,
+    altitude: float | None,
+) -> tuple[str, ...]:
+    """Return physical applicability warnings for classic mid-latitude barometric methods."""
+    warnings: list[str] = []
+    if latitude is not None and abs(latitude) < 25.0:
+        warnings.append("low_latitude")
+    if altitude is not None and altitude > 1000.0:
+        warnings.append("high_altitude")
+    return tuple(warnings)
+
+
+def calculate_cyclone_bearing(
+    wind_degrees: float | None,
+    delta_3h: float | None,
+    *,
+    latitude: float | None = None,
+    wind_speed: float | None = None,
+) -> tuple[float | None, str | None]:
+    """Estimate bearing toward an approaching low-pressure center via Buys Ballot's law.
+
+    Returns (bearing_degrees, compass_direction) or (None, None) when conditions
+    do not support a reliable estimate (rising/steady pressure, calm wind, or equatorial band).
+    """
+    if (
+        wind_degrees is None
+        or delta_3h is None
+        or delta_3h > -0.7
+        or (wind_speed is not None and wind_speed < 1.5)
+        or (latitude is not None and abs(latitude) < 10.0)
+    ):
+        return None, None
+
+    if latitude is not None and latitude < 0:
+        bearing = (wind_degrees - 110.0) % 360.0
+    else:
+        bearing = (wind_degrees + 110.0) % 360.0
+    return round(bearing, 1), wind_degrees_to_compass(bearing)
+
+
 def calculate_forecast_confidence(
     *,
     p_now: float | None,
@@ -613,6 +760,8 @@ def calculate_forecast_confidence(
     trend_r2: float | None = None,
     model_divergence: int | None = None,
     previous_confidence: int | None = None,
+    latitude: float | None = None,
+    altitude: float | None = None,
 ) -> int:
     """Estimate forecast confidence (0-100) from data completeness and agreement."""
     score = 40.0
@@ -655,6 +804,19 @@ def calculate_forecast_confidence(
         elif pressure_age_seconds > 900:
             score -= 10
 
+    if latitude is not None:
+        abs_lat = abs(latitude)
+        if abs_lat < 15.0:
+            score -= 15
+        elif abs_lat < 25.0:
+            score -= 10
+
+    if altitude is not None:
+        if altitude > 2000.0:
+            score -= 15
+        elif altitude > 1000.0:
+            score -= 10
+
     if p_now is not None and not (MIN_PHYSICAL_PRESSURE <= p_now <= MAX_PHYSICAL_PRESSURE):
         score -= 15
 
@@ -668,23 +830,36 @@ def calculate_consensus_forecast(
     zambretti_state: str | None,
     sager_state: str | None,
     regression_state: str | None = None,
+    *,
+    sager_completeness: float | None = None,
 ) -> tuple[str | None, int | None]:
     """Blend Zambretti, Sager and regression-based forecasts by severity.
+
+    Dynamically adjusts ensemble weights when ``sager_completeness`` is provided.
 
     Returns:
         Tuple of (consensus Zambretti state, model divergence 0-100).
     """
+    if sager_completeness is None:
+        w_z, w_s, w_r = 0.4, 0.3, 0.3
+    elif sager_completeness >= 0.75:
+        w_z, w_s, w_r = 0.30, 0.45, 0.25
+    elif sager_completeness >= 0.50:
+        w_z, w_s, w_r = 0.35, 0.35, 0.30
+    else:
+        w_z, w_s, w_r = 0.45, 0.20, 0.35
+
     candidates: list[tuple[str, int, float, int]] = []
     z_sev = zambretti_severity(zambretti_state)
     s_sev = sager_severity(sager_state)
     r_sev = zambretti_severity(regression_state)
 
     if zambretti_state is not None and z_sev is not None:
-        candidates.append((zambretti_state, z_sev, 0.4, 0))
+        candidates.append((zambretti_state, z_sev, w_z, 0))
     if sager_state is not None and s_sev is not None:
-        candidates.append((sager_state, s_sev, 0.3, 1))
+        candidates.append((sager_state, s_sev, w_s, 1))
     if regression_state is not None and r_sev is not None:
-        candidates.append((regression_state, r_sev, 0.3, 2))
+        candidates.append((regression_state, r_sev, w_r, 2))
 
     if not candidates:
         return None, None
@@ -705,13 +880,18 @@ def calculate_precipitation_probability(
     temperature: float | None = None,
     wind_speed: float | None = None,
     precip_bias: float = 0.0,
+    *,
+    rain: bool | None = None,
+    wind_evolution: str | None = None,
+    latitude: float | None = None,
+    precip_scale: float = 1.0,
 ) -> int:
     """Calculate precipitation probability percentage.
 
-    Combines pressure level, 3-hour trend, relative humidity, optional dew-point
-    spread, wind speed (strong winds boost frontal rain odds; calm high
-    pressure slightly lowers them), and an optional station-calibrated
-    probability bias.
+    Combines pressure level, 3-hour trend (preserving wet rear-of-cyclone
+    conditions when rain persists or moisture remains high without clearing
+    winds), relative humidity, dew-point spread, wind speed, active rain
+    state, and optional station-calibrated scale and bias (online Platt-style).
     """
     if p_now < 1000:
         base_prob = 90
@@ -739,7 +919,21 @@ def calculate_precipitation_probability(
     else:
         trend_modifier = 0
 
-    if p_now < 1010 and delta_hpa >= 1.6:
+    is_southern = latitude is not None and latitude < 0
+    is_approaching_wind = (wind_evolution == "backing" and not is_southern) or (
+        wind_evolution == "veering" and is_southern
+    )
+    is_clearing_wind = (wind_evolution == "veering" and not is_southern) or (
+        wind_evolution == "backing" and is_southern
+    )
+
+    if (
+        p_now < 1010
+        and delta_hpa >= 1.6
+        and rain is not True
+        and not is_approaching_wind
+        and not (humidity is not None and humidity >= 85.0 and not is_clearing_wind)
+    ):
         trend_modifier -= 10
 
     humidity_modifier = 0
@@ -778,20 +972,18 @@ def calculate_precipitation_probability(
         elif wind_speed < 1.5 and p_now >= 1015 and delta_hpa >= -1.0:
             wind_modifier = -5
 
-    return round(
-        max(
-            0,
-            min(
-                100,
-                base_prob
-                + trend_modifier
-                + humidity_modifier
-                + dew_point_modifier
-                + wind_modifier
-                + round(precip_bias),
-            ),
-        )
+    rain_modifier = 15 if rain is True else 0
+
+    raw_prob = (
+        base_prob
+        + trend_modifier
+        + humidity_modifier
+        + dew_point_modifier
+        + wind_modifier
+        + rain_modifier
     )
+    calibrated = 50.0 + (raw_prob - 50.0) * precip_scale + precip_bias
+    return round(max(0.0, min(100.0, calibrated)))
 
 
 def classify_pressure_trend(delta_hpa: float) -> str:
@@ -860,6 +1052,33 @@ def get_wind_adjustment_sign(
     return 0
 
 
+def classify_zambretti_trend(
+    delta_hpa: float,
+    *,
+    delta_6h: float | None = None,
+    trend_r2: float | None = None,
+    previous_trend: str | None = None,
+) -> str:
+    """Classify Zambretti trend window with slow-front detection and hysteresis.
+
+    Returns 'falling', 'rising', or 'steady'.
+    """
+    r2_ok = trend_r2 is None or trend_r2 >= 0.5
+    if (
+        delta_hpa <= -1.6
+        or (previous_trend == "falling" and delta_hpa <= -1.3)
+        or (-1.6 < delta_hpa <= -0.8 and delta_6h is not None and delta_6h <= -2.0 and r2_ok)
+    ):
+        return "falling"
+    if (
+        delta_hpa >= 1.6
+        or (previous_trend == "rising" and delta_hpa >= 1.3)
+        or (0.8 <= delta_hpa < 1.6 and delta_6h is not None and delta_6h >= 2.0 and r2_ok)
+    ):
+        return "rising"
+    return "steady"
+
+
 def calculate_zambretti_index(
     p_now: float,
     delta_hpa: float,
@@ -868,11 +1087,17 @@ def calculate_zambretti_index(
     latitude: float | None = None,
     seasonal_factor: float = 1.0,
     wind_factor: float = 1.0,
+    *,
+    delta_6h: float | None = None,
+    trend_r2: float | None = None,
+    previous_trend: str | None = None,
 ) -> int:
     """Calculate Zambretti index (1–32) from pressure, trend, season, and wind.
 
     Accounts for:
       - 3 pressure trend windows: falling (1-9), steady (10-19), rising (20-32)
+      - Slow-front detection over 6h and hysteresis near the ±1.6 hPa threshold
+      - Severe falling-pressure storm boost (<= -3.5 and <= -5.0 hPa/3h)
       - Seasonal offset: summer tends finer (+1 hPa equiv), winter tends unsettled (-1 hPa equiv),
         with inverted seasons in the Southern Hemisphere (latitude < 0)
       - Wind direction refinement: polar/continental winds boost effective pressure (+1.5 hPa),
@@ -883,15 +1108,24 @@ def calculate_zambretti_index(
     p_eff += get_season_sign(month, latitude) * 1.0 * seasonal_factor
     p_eff += get_wind_adjustment_sign(wind_degrees, latitude) * 1.5 * wind_factor
 
-    if delta_hpa <= -1.6:  # Falling
+    trend_group = classify_zambretti_trend(
+        delta_hpa,
+        delta_6h=delta_6h,
+        trend_r2=trend_r2,
+        previous_trend=previous_trend,
+    )
+    if trend_group == "falling":
         z = round(127 - 0.12 * p_eff)
+        if delta_hpa <= -5.0:
+            z += 2
+        elif delta_hpa <= -3.5:
+            z += 1
         return max(1, min(z, 9))
-    elif delta_hpa >= 1.6:  # Rising
+    if trend_group == "rising":
         z = round(185 - 0.16 * p_eff)
         return max(20, min(z, 32))
-    else:  # Steady
-        z = round(144 - 0.13 * p_eff)
-        return max(10, min(z, 19))
+    z = round(144 - 0.13 * p_eff)
+    return max(10, min(z, 19))
 
 
 def wind_degrees_to_compass(degrees: float | None) -> str | None:
@@ -917,39 +1151,109 @@ def _get_wind_modifier(wind_degrees: float | None, latitude: float | None = None
     return quadrant
 
 
+def _map_sager_severity_to_state(sev: int, trend: str) -> str:
+    """Map adjusted Sager severity (0-4) and trend to an existing Sager state key."""
+    if sev <= 0:
+        return "sager_fair_improving" if trend.startswith("rising") else "sager_fair_no_change"
+    if sev == 1:
+        if trend == "rising_rapidly":
+            return "sager_changeable_becoming_fairer"
+        if trend == "rising_slowly":
+            return "sager_variable_slowly_improving"
+        if trend.startswith("falling"):
+            return "sager_fair_tending_to_deteriorate"
+        return "sager_variable_some_change"
+    if sev == 2:
+        if trend.startswith("rising"):
+            return "sager_unsettled_probably_improving"
+        if trend.startswith("falling"):
+            return "sager_variable_slowly_deteriorating"
+        return "sager_variable_some_change"
+    if sev == 3:
+        if trend == "rising_rapidly":
+            return "sager_unsettled_probably_improving"
+        if trend.startswith("falling"):
+            return "sager_changeable_becoming_more_unsettled"
+        return "sager_unsettled_rain_at_times"
+    return (
+        "sager_unsettled_rain_at_times"
+        if trend == "rising_rapidly"
+        else "sager_unsettled_rain_likely"
+    )
+
+
 def calculate_sager_forecast(
     pressure_hpa: float,
     delta_hpa: float,
     wind_degrees: float | None = None,
     latitude: float | None = None,
+    *,
+    wind_evolution: str | None = None,
+    sky_state: str | None = None,
+    station_baseline: float | None = None,
 ) -> str:
-    """Calculate Sager forecast with wind direction refinement and hemisphere support.
+    """Calculate Sager forecast with wind evolution, sky state, and baseline adaptation.
 
     Uses pressure zone, 3-hour trend, optional wind direction, and latitude to select
-    the most appropriate forecast state. In the Southern Hemisphere (latitude < 0),
-    the meridional wind influence is inverted.
-
-    Args:
-        pressure_hpa: Current pressure (preferably sea-level corrected) in hPa.
-        delta_hpa: Pressure change over ~3 hours.
-        wind_degrees: Optional wind direction in degrees.
-        latitude: Station latitude in degrees (used for hemisphere determination).
-
-    Returns:
-        Translation key for the Sager forecast state.
+    the base forecast state. When ``wind_evolution``, ``sky_state``, or
+    ``station_baseline`` are supplied, applies the full offline Sager refinements
+    (backing/veering with Southern Hemisphere inversion, sky/precipitation state,
+    fine 5-band pressure adjustments, and bounded baseline offset).
     """
     trend = classify_pressure_trend(delta_hpa)
     modifier = _get_wind_modifier(wind_degrees, latitude=latitude)
 
-    if pressure_hpa > 1020:
+    if wind_evolution is None and sky_state is None and station_baseline is None:
+        if pressure_hpa > 1020:
+            zone = "fair"
+        elif pressure_hpa < 1005:
+            zone = "unsettled"
+        else:
+            zone = "changeable"
+        row = _SAGER_WIND_TABLE[zone][trend]
+        return row.get(modifier, row[None])
+
+    offset = (
+        max(-10.0, min(10.0, 1013.25 - station_baseline)) if station_baseline is not None else 0.0
+    )
+    p_adj = pressure_hpa + offset
+    if p_adj > 1020:
         zone = "fair"
-    elif pressure_hpa < 1005:
+    elif p_adj < 1005:
         zone = "unsettled"
     else:
         zone = "changeable"
 
     row = _SAGER_WIND_TABLE[zone][trend]
-    return row.get(modifier, row[None])
+    base_state = row.get(modifier, row[None])
+    sev = SAGER_SEVERITY.get(base_state, 2)
+
+    if p_adj > 1028.0 and trend != "falling_rapidly":
+        sev -= 1
+    elif p_adj < 995.0 and trend != "rising_rapidly":
+        sev += 1
+
+    is_southern = latitude is not None and latitude < 0
+    approaching_wind = (wind_evolution == "backing" and not is_southern) or (
+        wind_evolution == "veering" and is_southern
+    )
+    clearing_wind = (wind_evolution == "veering" and not is_southern) or (
+        wind_evolution == "backing" and is_southern
+    )
+    if approaching_wind:
+        sev += 1
+    elif clearing_wind and sky_state != "precipitation":
+        sev -= 1
+
+    if sky_state == "precipitation":
+        sev = max(sev + 1, 2 if trend.startswith("rising") else 3)
+    elif sky_state == "overcast" and not trend.startswith("rising"):
+        sev += 1
+    elif sky_state == "clear" and not trend.startswith("falling"):
+        sev -= 1
+
+    sev = max(0, min(4, sev))
+    return _map_sager_severity_to_state(sev, trend)
 
 
 @dataclass(frozen=True)

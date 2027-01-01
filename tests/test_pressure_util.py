@@ -110,3 +110,14 @@ def test_parse_pressure_units_and_fallbacks():
     assert parse_pressure_hpa_from_history({"s": "1013.25", "uom": "hPa"}) == pytest.approx(1013.25)
     with pytest.raises(ValueError):
         parse_pressure_hpa_from_history({"s": "unavailable"})
+
+
+def test_calculate_sea_level_pressure_pdas_geopotential():
+    """Test PDAS geopotential height MSLP matches standard atmosphere closely."""
+    p_sl_1000m = calculate_sea_level_pressure(900.0, 10.0, 1000.0)
+    assert 1013.0 < p_sl_1000m < 1016.0
+
+    # Non-positive Kelvin temperature falls back safely
+    p_extreme = calculate_sea_level_pressure(800.0, -300.0, 1000.0)
+    assert p_extreme == pytest.approx(800.0 + 1000.0 / 8.3)
+    assert calculate_sea_level_pressure(800.0, 0.0, -7000000.0) < 800.0

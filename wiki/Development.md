@@ -9,7 +9,7 @@ Information for contributors and developers.
 ```text
 zambretti_sager/
 ├── custom_components/zambretti_sager/
-│   ├── __init__.py          # Domain setup, reset_calibration service, WS version, frontend init
+│   ├── __init__.py          # Domain setup, reset/export/synoptic services, WS version, frontend init
 │   ├── algorithms.py        # Zambretti, Sager, linear regression, extrapolations, consensus, WMO, comfort
 │   ├── binary_sensor.py     # 4 configurable alert binary sensors
 │   ├── config_flow.py       # Config, Reconfigure, and Options flows
@@ -20,13 +20,13 @@ zambretti_sager/
 │   ├── elevation.py         # Local-First elevation service + Open-Elevation / Open-Meteo fallback
 │   ├── entity.py            # Shared ZambrettiEntity base (DeviceEntryType.SERVICE)
 │   ├── forecast_engine.py   # Pure domain ForecastEngine & ForecastData / WeatherObservations
-│   ├── history.py           # 25h PressureHistoryBuffer (O(log N) bisect) & Recorder batch queries
+│   ├── history.py           # Rolling Pressure (25h), Wind (7h), and Temperature (12h) buffers & Recorder queries
 │   ├── icons.json           # State-based MDI icons
 │   ├── ledger.py            # Persistent weighted multi-horizon verification ledger & self-calibration
-│   ├── manifest.json        # Integration metadata (version 2.5.1, hassfest-ordered)
-│   ├── pressure_util.py     # Pressure unit normalization & barometric formula
+│   ├── manifest.json        # Integration metadata (version 2.6.0, hassfest-ordered)
+│   ├── pressure_util.py     # Pressure unit normalization & PDAS geopotential MSLP formula
 │   ├── sensor.py            # 22 declarative sensors (15 primary + 7 diagnostic) + _unrecorded_attributes
-│   ├── services.yaml        # zambretti_sager.reset_calibration service schema
+│   ├── services.yaml        # reset_calibration, export_ledger, get_synoptic_summary schemas
 │   ├── strings.json         # Base English localization keys
 │   ├── weather.py           # Native WeatherEntity (hourly +6h/+12h/+24h, daily +24h, stratus override)
 │   ├── brand/               # icon.png, logo.png
@@ -40,7 +40,7 @@ zambretti_sager/
 │   ├── zambretti-weather-card.src.js
 │   └── zambretti-weather-card-editor.src.js
 ├── scripts/                 # Translation & card i18n generators + locale_overlays/
-├── tests/                   # 186 pytest unit tests
+├── tests/                   # 201 pytest unit tests
 ├── .github/workflows/
 │   ├── hacs.yaml            # HACS validation
 │   ├── hassfest.yaml        # Home Assistant manifest/strings validation

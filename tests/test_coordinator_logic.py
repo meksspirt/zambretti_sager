@@ -1312,3 +1312,81 @@ def test_coordinator_wind_speed_fallback_never_parses_wind_direction_degrees():
         attributes={"unit_of_measurement": "°", "wind_speed": 18.0, "wind_speed_unit": "km/h"},
     )
     assert pytest.approx(coord._get_wind_speed()) == 5.0
+
+
+def test_coordinator_cloud_coverage_and_synoptic_summary():
+    """Test cloud/illuminance/irradiance parsing, export metadata, and synoptic summary."""
+    mock_hass = MagicMock()
+    mock_entry = MagicMock()
+    mock_entry.entry_id = "entry_1"
+    mock_entry.title = "Roof Station"
+    mock_entry.data = {
+        "pressure_sensor": "sensor.p",
+        "cloud_sensor": "sensor.cloud",
+        "latitude": 52.0,
+        "longitude": 13.0,
+    }
+    mock_entry.options = {}
+
+    coord = ZambrettiSagerCoordinator(mock_hass, mock_entry, altitude=100.0)
+    mock_hass.states.get.return_value = MagicMock(
+        state="75", attributes={"unit_of_measurement": "%"}
+    )
+    assert coord._get_cloud_coverage(is_night=False) == 75.0
+
+    mock_hass.states.get.return_value = MagicMock(
+        state="50000", attributes={"unit_of_measurement": "lx"}
+    )
+    assert coord._get_cloud_coverage(is_night=False) == 10.0
+    assert coord._get_cloud_coverage(is_night=True) is None
+    for val, expected in ((20000, 35.0), (8000, 65.0), (1000, 90.0)):
+        mock_hass.states.get.return_value = MagicMock(
+            state=str(val), attributes={"unit_of_measurement": "lx"}
+        )
+        assert coord._get_cloud_coverage(is_night=False) == expected
+
+    mock_hass.states.get.return_value = MagicMock(
+        state="300", attributes={"unit_of_measurement": "W/m²"}
+    )
+    assert coord._get_cloud_coverage(is_night=False) == 35.0
+    assert coord._get_cloud_coverage(is_night=True) is None
+    for val, expected in ((600, 10.0), (150, 65.0), (50, 90.0)):
+        mock_hass.states.get.return_value = MagicMock(
+            state=str(val), attributes={"unit_of_measurement": "W/m²"}
+        )
+        assert coord._get_cloud_coverage(is_night=False) == expected
+
+    mock_hass.states.get.return_value = MagicMock(state="unavailable", attributes={})
+    assert coord._get_cloud_coverage(is_night=False) is None
+    mock_hass.states.get.return_value = MagicMock(state="bad", attributes={})
+    assert coord._get_cloud_coverage(is_night=False) is None
+
+    meta = coord.build_export_metadata()
+    assert meta["mslp_reduction"] == "pdas_geopotential_12h_mean_temp"
+    assert meta["sensors"]["cloud"] == "sensor.cloud"
+
+    # Unavailable summary
+    unavail = coord.build_synoptic_summary()
+    assert unavail["available"] is False
+
+    # Available summary with trajectory
+    now = datetime.datetime(2026, 9, 21, 12, 0, tzinfo=datetime.UTC)
+    coord._history_buffer.append(now - datetime.timedelta(hours=3), 1012.0)
+    coord._history_buffer.append(now, 1010.0)
+    coord.data = ForecastData(
+        available=True,
+        p_now=1010.0,
+        delta_3h=-2.0,
+        wmo_tendency_code=7,
+        wind_evolution="backing",
+        sky_state="overcast",
+        cyclone_bearing=290.0,
+        cyclone_direction="NW",
+        last_updated=now,
+    )
+    summary = coord.build_synoptic_summary()
+    assert summary["available"] is True
+    assert summary["wind"]["evolution_6h"] == "backing"
+    assert summary["wind"]["cyclone_direction"] == "NW"
+    assert summary["pressure"]["wmo_tendency_code"] == 7
+    assert len(summary["pressure"]["trajectory_24h"]) >= 2

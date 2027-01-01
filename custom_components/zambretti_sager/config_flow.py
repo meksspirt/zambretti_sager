@@ -10,6 +10,7 @@ from homeassistant.helpers import selector
 import voluptuous as vol
 
 from .const import (
+    CONF_CLOUD_SENSOR,
     CONF_ELEVATION,
     CONF_FALLING_RAPID_THRESHOLD,
     CONF_FOG_HUMIDITY_THRESHOLD,
@@ -38,6 +39,7 @@ OPTIONAL_ENTITY_KEYS = (
     CONF_TEMPERATURE_SENSOR,
     CONF_HUMIDITY_SENSOR,
     CONF_RAIN_SENSOR,
+    CONF_CLOUD_SENSOR,
 )
 
 PRESSURE_SENSOR_SELECTOR = selector.EntitySelector(
@@ -63,6 +65,12 @@ WIND_SPEED_SENSOR_SELECTOR = selector.EntitySelector(
 RAIN_SENSOR_SELECTOR = selector.EntitySelector(
     selector.EntitySelectorConfig(
         domain=["sensor", "binary_sensor"],
+    )
+)
+
+CLOUD_SENSOR_SELECTOR = selector.EntitySelector(
+    selector.EntitySelectorConfig(
+        domain="sensor",
     )
 )
 
@@ -136,6 +144,7 @@ def _build_options_schema(
     current_lat = _get_entry_value(entry, CONF_LATITUDE)
     current_lon = _get_entry_value(entry, CONF_LONGITUDE)
     current_rain = _get_entry_value(entry, CONF_RAIN_SENSOR)
+    current_cloud = _get_entry_value(entry, CONF_CLOUD_SENSOR)
     current_falling = _get_entry_value(
         entry, CONF_FALLING_RAPID_THRESHOLD, DEFAULT_FALLING_RAPID_THRESHOLD
     )
@@ -185,6 +194,11 @@ def _build_options_schema(
         schema_dict[vol.Optional(CONF_RAIN_SENSOR, default=current_rain)] = RAIN_SENSOR_SELECTOR
     else:
         schema_dict[vol.Optional(CONF_RAIN_SENSOR)] = RAIN_SENSOR_SELECTOR
+
+    if current_cloud:
+        schema_dict[vol.Optional(CONF_CLOUD_SENSOR, default=current_cloud)] = CLOUD_SENSOR_SELECTOR
+    else:
+        schema_dict[vol.Optional(CONF_CLOUD_SENSOR)] = CLOUD_SENSOR_SELECTOR
 
     schema_dict[vol.Optional(CONF_FALLING_RAPID_THRESHOLD, default=current_falling)] = (
         _threshold_selector(0.3, 10.0, 0.1, "hPa/3h")
@@ -251,6 +265,7 @@ class ZambrettiSagerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Optional(CONF_TEMPERATURE_SENSOR): TEMPERATURE_SENSOR_SELECTOR,
                     vol.Optional(CONF_HUMIDITY_SENSOR): HUMIDITY_SENSOR_SELECTOR,
                     vol.Optional(CONF_RAIN_SENSOR): RAIN_SENSOR_SELECTOR,
+                    vol.Optional(CONF_CLOUD_SENSOR): CLOUD_SENSOR_SELECTOR,
                     vol.Optional(
                         CONF_FALLING_RAPID_THRESHOLD,
                         default=DEFAULT_FALLING_RAPID_THRESHOLD,

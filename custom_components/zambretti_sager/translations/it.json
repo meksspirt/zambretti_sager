@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Soglia di calo rapido della pressione",
           "storm_precip_threshold": "Soglia di precipitazione per tempesta",
           "frost_temp_threshold": "Soglia di temperatura per gelo",
-          "fog_humidity_threshold": "Soglia di umidità per nebbia"
+          "fog_humidity_threshold": "Soglia di umidità per nebbia",
+          "cloud_sensor": "Sensore nuvolosità / illuminamento (opzionale)"
         },
         "data_description": {
           "pressure_sensor": "Seleziona il sensore di pressione barometrica",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Calo di pressione in 3 ore (hPa) che attiva l'avviso di discesa rapida",
           "storm_precip_threshold": "Probabilità di precipitazione (%) oltre la quale viene emesso un avviso di tempesta",
           "frost_temp_threshold": "Temperatura (°C) pari o inferiore alla quale viene segnalato il rischio di gelo",
-          "fog_humidity_threshold": "Umidità relativa (%) richiesta insieme al modello nebbia per l'avviso di rischio nebbia"
+          "fog_humidity_threshold": "Umidità relativa (%) richiesta insieme al modello nebbia per l'avviso di rischio nebbia",
+          "cloud_sensor": "Opzionale: copertura nuvolosa (%) o sensore diurno di illuminamento/irraggiamento per lo stato del cielo Sager"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Soglia di calo rapido della pressione",
           "storm_precip_threshold": "Soglia di precipitazione per tempesta",
           "frost_temp_threshold": "Soglia di temperatura per gelo",
-          "fog_humidity_threshold": "Soglia di umidità per nebbia"
+          "fog_humidity_threshold": "Soglia di umidità per nebbia",
+          "cloud_sensor": "Sensore nuvolosità / illuminamento (opzionale)"
         },
         "data_description": {
           "pressure_sensor": "Seleziona il sensore di pressione barometrica",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Calo di pressione in 3 ore (hPa) che attiva l'avviso di discesa rapida",
           "storm_precip_threshold": "Probabilità di precipitazione (%) oltre la quale viene emesso un avviso di tempesta",
           "frost_temp_threshold": "Temperatura (°C) pari o inferiore alla quale viene segnalato il rischio di gelo",
-          "fog_humidity_threshold": "Umidità relativa (%) richiesta insieme al modello nebbia per l'avviso di rischio nebbia"
+          "fog_humidity_threshold": "Umidità relativa (%) richiesta insieme al modello nebbia per l'avviso di rischio nebbia",
+          "cloud_sensor": "Opzionale: copertura nuvolosa (%) o sensore diurno di illuminamento/irraggiamento per lo stato del cielo Sager"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Soglia di calo rapido della pressione",
           "storm_precip_threshold": "Soglia di precipitazione per tempesta",
           "frost_temp_threshold": "Soglia di temperatura per gelo",
-          "fog_humidity_threshold": "Soglia di umidità per nebbia"
+          "fog_humidity_threshold": "Soglia di umidità per nebbia",
+          "cloud_sensor": "Sensore nuvolosità / illuminamento (opzionale)"
         },
         "data_description": {
           "pressure_sensor": "Seleziona il sensore di pressione barometrica",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Calo di pressione in 3 ore (hPa) che attiva l'avviso di discesa rapida",
           "storm_precip_threshold": "Probabilità di precipitazione (%) oltre la quale viene emesso un avviso di tempesta",
           "frost_temp_threshold": "Temperatura (°C) pari o inferiore alla quale viene segnalato il rischio di gelo",
-          "fog_humidity_threshold": "Umidità relativa (%) richiesta insieme al modello nebbia per l'avviso di rischio nebbia"
+          "fog_humidity_threshold": "Umidità relativa (%) richiesta insieme al modello nebbia per l'avviso di rischio nebbia",
+          "cloud_sensor": "Opzionale: copertura nuvolosa (%) o sensore diurno di illuminamento/irraggiamento per lo stato del cielo Sager"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Voce di configurazione",
           "description": "Voce opzionale. Se omessa, reimposta tutte le stazioni."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Esporta registro di verifica",
+      "description": "Esporta i record di verifica e i metadati della specifica in formato JSON o CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Voce di configurazione",
+          "description": "Voce opzionale da esportare. Se omessa, esporta tutte le stazioni."
+        },
+        "format": {
+          "name": "Formato",
+          "description": "Formato di output: json o csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Ottieni riepilogo sinottico",
+      "description": "Restituisce un riepilogo JSON strutturato con traiettoria pressione 24h, evoluzione vento e metriche.",
+      "fields": {
+        "entry_id": {
+          "name": "Voce di configurazione",
+          "description": "Voce opzionale da interrogare. Se omessa, restituisce tutte le stazioni."
         }
       }
     }

@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Gyors nyomásesés küszöbértéke",
           "storm_precip_threshold": "Viharjelzési csapadékküszöb",
           "frost_temp_threshold": "Fagyveszély hőmérsékleti küszöb",
-          "fog_humidity_threshold": "Ködveszély páratartalom-küszöb"
+          "fog_humidity_threshold": "Ködveszély páratartalom-küszöb",
+          "cloud_sensor": "Felhőzet- / megvilágításérzékelő (opcionális)"
         },
         "data_description": {
           "pressure_sensor": "Válassza ki a barometrikus nyomásérzékelőt",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "3 óra alatti nyomásesés (hPa), amely kiváltja a gyors esés riasztást",
           "storm_precip_threshold": "Csapadékvalószínűség (%), amely felett viharriasztás jelenik meg",
           "frost_temp_threshold": "Hőmérséklet (°C), amelyen vagy amely alatt fagyveszélyt jelez",
-          "fog_humidity_threshold": "Relatív páratartalom (%), amely a ködmodellel együtt ködriasztáshoz szükséges"
+          "fog_humidity_threshold": "Relatív páratartalom (%), amely a ködmodellel együtt ködriasztáshoz szükséges",
+          "cloud_sensor": "Opcionális: felhőzet (%) vagy nappali fényerősség-érzékelő a Sager égállapothoz"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Gyors nyomásesés küszöbértéke",
           "storm_precip_threshold": "Viharjelzési csapadékküszöb",
           "frost_temp_threshold": "Fagyveszély hőmérsékleti küszöb",
-          "fog_humidity_threshold": "Ködveszély páratartalom-küszöb"
+          "fog_humidity_threshold": "Ködveszély páratartalom-küszöb",
+          "cloud_sensor": "Felhőzet- / megvilágításérzékelő (opcionális)"
         },
         "data_description": {
           "pressure_sensor": "Válassza ki a barometrikus nyomásérzékelőt",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "3 óra alatti nyomásesés (hPa), amely kiváltja a gyors esés riasztást",
           "storm_precip_threshold": "Csapadékvalószínűség (%), amely felett viharriasztás jelenik meg",
           "frost_temp_threshold": "Hőmérséklet (°C), amelyen vagy amely alatt fagyveszélyt jelez",
-          "fog_humidity_threshold": "Relatív páratartalom (%), amely a ködmodellel együtt ködriasztáshoz szükséges"
+          "fog_humidity_threshold": "Relatív páratartalom (%), amely a ködmodellel együtt ködriasztáshoz szükséges",
+          "cloud_sensor": "Opcionális: felhőzet (%) vagy nappali fényerősség-érzékelő a Sager égállapothoz"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Gyors nyomásesés küszöbértéke",
           "storm_precip_threshold": "Viharjelzési csapadékküszöb",
           "frost_temp_threshold": "Fagyveszély hőmérsékleti küszöb",
-          "fog_humidity_threshold": "Ködveszély páratartalom-küszöb"
+          "fog_humidity_threshold": "Ködveszély páratartalom-küszöb",
+          "cloud_sensor": "Felhőzet- / megvilágításérzékelő (opcionális)"
         },
         "data_description": {
           "pressure_sensor": "Válassza ki a barometrikus nyomásérzékelőt",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "3 óra alatti nyomásesés (hPa), amely kiváltja a gyors esés riasztást",
           "storm_precip_threshold": "Csapadékvalószínűség (%), amely felett viharriasztás jelenik meg",
           "frost_temp_threshold": "Hőmérséklet (°C), amelyen vagy amely alatt fagyveszélyt jelez",
-          "fog_humidity_threshold": "Relatív páratartalom (%), amely a ködmodellel együtt ködriasztáshoz szükséges"
+          "fog_humidity_threshold": "Relatív páratartalom (%), amely a ködmodellel együtt ködriasztáshoz szükséges",
+          "cloud_sensor": "Opcionális: felhőzet (%) vagy nappali fényerősség-érzékelő a Sager égállapothoz"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Konfigurációs bejegyzés",
           "description": "Opcionális bejegyzés. Ha üres, minden állomást visszaállít."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Ellenőrzési napló exportálása",
+      "description": "A tárolt ellenőrzési rekordok és metaadatok exportálása JSON vagy CSV formátumban.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurációs bejegyzés",
+          "description": "Opcionális bejegyzés. Ha nincs megadva, minden állomást exportál."
+        },
+        "format": {
+          "name": "Formátum",
+          "description": "Kimeneti formátum: json vagy csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Szinoptikus összefoglaló lekérése",
+      "description": "Strukturált JSON összefoglaló visszaadása 24 órás nyomásgörbével, szélfordulással és metrikákkal.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurációs bejegyzés",
+          "description": "Opcionális bejegyzés. Ha nincs megadva, minden állomást visszaad."
         }
       }
     }

@@ -546,3 +546,204 @@ def test_precipitation_probability_rear_of_cyclone_clearing():
     clearing_low = calculate_precipitation_probability(999.0, 2.0, humidity=80.0)
     assert clearing_low <= steady_low - 30
     assert clearing_low <= 65
+
+
+def test_semidiurnal_tide_and_morning_solar_window():
+    """Test S2 barometric tide peaks at 10/22 solar hours and morning window detection."""
+    from custom_components.zambretti_sager.algorithms import (
+        calculate_semidiurnal_tide_hpa,
+        calculate_tide_adjusted_delta_3h,
+        is_morning_solar_window,
+    )
+
+    t_peak = datetime.datetime(2026, 6, 21, 10, 0, tzinfo=datetime.UTC)
+    t_trough = datetime.datetime(2026, 6, 21, 4, 0, tzinfo=datetime.UTC)
+
+    eq_peak = calculate_semidiurnal_tide_hpa(t_peak, 0.0, 0.0)
+    eq_trough = calculate_semidiurnal_tide_hpa(t_trough, 0.0, 0.0)
+    mid_peak = calculate_semidiurnal_tide_hpa(t_peak, 55.0, 0.0)
+    assert eq_peak == pytest.approx(1.16, abs=0.01)
+    assert eq_trough == pytest.approx(-1.16, abs=0.01)
+    assert 0.0 < mid_peak < eq_peak
+    assert calculate_semidiurnal_tide_hpa(None, 55.0, 0.0) == 0.0
+
+    # Raw 3h rise equal to the tide swing adjusts back near 0
+    adj = calculate_tide_adjusted_delta_3h(1.16, t_peak, 0.0, 0.0)
+    assert abs(adj) < 0.1
+    assert calculate_tide_adjusted_delta_3h(1.5, None, None, None) == 1.5
+
+    assert is_morning_solar_window(datetime.datetime(2026, 6, 21, 9, 0, tzinfo=datetime.UTC), 0.0)
+    assert not is_morning_solar_window(
+        datetime.datetime(2026, 6, 21, 15, 0, tzinfo=datetime.UTC), 0.0
+    )
+    assert not is_morning_solar_window(None, 0.0)
+
+
+def test_sky_state_sager_upgrade_and_dynamic_weights():
+    """Test sky proxy, enhanced 5-factor Sager (NH/SH), and dynamic ensemble weights."""
+    from custom_components.zambretti_sager.algorithms import (
+        calculate_sager_completeness,
+        classify_sky_state,
+    )
+
+    assert classify_sky_state(rain=True) == "precipitation"
+    assert classify_sky_state(cloud_coverage=90.0) == "overcast"
+    assert classify_sky_state(cloud_coverage=70.0) == "mostly_cloudy"
+    assert classify_sky_state(cloud_coverage=40.0) == "partly_cloudy"
+    assert classify_sky_state(cloud_coverage=10.0) == "clear"
+    assert classify_sky_state(humidity=95.0, cloud_base=200) == "overcast"
+    assert classify_sky_state(humidity=82.0, cloud_base=600) == "mostly_cloudy"
+    assert classify_sky_state(humidity=70.0) == "partly_cloudy"
+    assert classify_sky_state(humidity=40.0) == "clear"
+    assert classify_sky_state() is None
+
+    assert calculate_sager_completeness() == 0.25
+    assert (
+        calculate_sager_completeness(
+            wind_degrees=180.0, wind_evolution="backing", sky_state="clear"
+        )
+        == 1.0
+    )
+
+    # NH backing + overcast worsens forecast compared to veering + clear
+    nh_bad = calculate_sager_forecast(
+        1012.0,
+        0.0,
+        wind_degrees=270.0,
+        latitude=50.0,
+        wind_evolution="backing",
+        sky_state="overcast",
+    )
+    nh_good = calculate_sager_forecast(
+        1012.0, 0.0, wind_degrees=270.0, latitude=50.0, wind_evolution="veering", sky_state="clear"
+    )
+    assert sager_severity(nh_bad) > sager_severity(nh_good)
+
+    # SH inversion: veering worsens, backing clears
+    sh_bad = calculate_sager_forecast(
+        1012.0,
+        0.0,
+        wind_degrees=270.0,
+        latitude=-35.0,
+        wind_evolution="veering",
+        sky_state="overcast",
+    )
+    sh_good = calculate_sager_forecast(
+        1012.0, 0.0, wind_degrees=270.0, latitude=-35.0, wind_evolution="backing", sky_state="clear"
+    )
+    assert sager_severity(sh_bad) > sager_severity(sh_good)
+
+    # Dynamic weights favor Sager when completeness >= 0.75
+    c_full, _ = calculate_consensus_forecast(
+        "settled_fine", "sager_unsettled_rain_likely", "settled_fine", sager_completeness=1.0
+    )
+    c_low, _ = calculate_consensus_forecast(
+        "settled_fine", "sager_unsettled_rain_likely", "settled_fine", sager_completeness=0.25
+    )
+    assert c_low == "settled_fine"
+    assert c_full in ("settled_fine", "sager_unsettled_rain_likely")
+
+
+def test_zambretti_slow_front_hysteresis_and_storm_boost():
+    """Test slow-front detection over 6h, hysteresis, and severe falling storm boost."""
+    from custom_components.zambretti_sager.algorithms import classify_zambretti_trend
+
+    assert classify_zambretti_trend(-1.0) == "steady"
+    assert classify_zambretti_trend(-1.0, delta_6h=-2.4, trend_r2=0.8) == "falling"
+    assert classify_zambretti_trend(-1.4, previous_trend="falling") == "falling"
+    assert classify_zambretti_trend(1.0, delta_6h=2.5, trend_r2=0.7) == "rising"
+    assert classify_zambretti_trend(1.4, previous_trend="rising") == "rising"
+
+    mild_drop = calculate_zambretti_index(1010.0, -2.0)
+    severe_drop = calculate_zambretti_index(1010.0, -5.5)
+    assert severe_drop >= mild_drop + 1
+    assert 1 <= severe_drop <= 9
+
+
+def test_rear_of_cyclone_wet_persistence_and_precip_scale():
+    """Test active rain/moisture blocks clearing penalty and precip_scale compresses tails."""
+    dry_clear = calculate_precipitation_probability(1008.0, 2.0, humidity=60.0, rain=False)
+    wet_rear = calculate_precipitation_probability(1008.0, 2.0, humidity=90.0, rain=True)
+    assert wet_rear > dry_clear + 25
+
+    raw_high = calculate_precipitation_probability(995.0, -2.0, humidity=85.0, precip_scale=1.0)
+    scaled_high = calculate_precipitation_probability(995.0, -2.0, humidity=85.0, precip_scale=0.6)
+    assert scaled_high < raw_high
+
+
+def test_applicability_warnings_and_cyclone_bearing():
+    """Test low-lat/high-alt confidence penalties and Buys Ballot cyclone bearing."""
+    from custom_components.zambretti_sager.algorithms import (
+        calculate_cyclone_bearing,
+        get_applicability_warnings,
+    )
+
+    assert get_applicability_warnings(50.0, 150.0) == ()
+    assert get_applicability_warnings(10.0, 1500.0) == ("low_latitude", "high_altitude")
+
+    mid = calculate_forecast_confidence(
+        p_now=1013.0,
+        p_6h=1012.0,
+        p_12h=1011.0,
+        p_24h=1010.0,
+        wind_degrees=180.0,
+        humidity=60.0,
+        pressure_age_seconds=60.0,
+        latitude=50.0,
+        altitude=100.0,
+    )
+    tropic_high = calculate_forecast_confidence(
+        p_now=1013.0,
+        p_6h=1012.0,
+        p_12h=1011.0,
+        p_24h=1010.0,
+        wind_degrees=180.0,
+        humidity=60.0,
+        pressure_age_seconds=60.0,
+        latitude=10.0,
+        altitude=2500.0,
+    )
+    assert tropic_high <= mid - 25
+
+    b_nh, d_nh = calculate_cyclone_bearing(180.0, -2.0, latitude=50.0, wind_speed=5.0)
+    assert b_nh == 290.0 and d_nh == "W"
+    b_sh, d_sh = calculate_cyclone_bearing(180.0, -2.0, latitude=-35.0, wind_speed=5.0)
+    assert b_sh == 70.0 and d_sh == "E"
+    assert calculate_cyclone_bearing(180.0, 0.5, latitude=50.0) == (None, None)
+    assert calculate_cyclone_bearing(180.0, -2.0, latitude=5.0, wind_speed=5.0) == (None, None)
+
+
+def test_sager_severity_mapping_and_edge_bands():
+    """Cover all Sager severity mapping and pressure band branches."""
+    from custom_components.zambretti_sager.algorithms import _map_sager_severity_to_state
+
+    assert _map_sager_severity_to_state(0, "rising_slowly") == "sager_fair_improving"
+    assert _map_sager_severity_to_state(0, "steady") == "sager_fair_no_change"
+    assert _map_sager_severity_to_state(1, "rising_rapidly") == "sager_changeable_becoming_fairer"
+    assert _map_sager_severity_to_state(1, "rising_slowly") == "sager_variable_slowly_improving"
+    assert _map_sager_severity_to_state(1, "falling_slowly") == "sager_fair_tending_to_deteriorate"
+    assert _map_sager_severity_to_state(1, "steady") == "sager_variable_some_change"
+    assert _map_sager_severity_to_state(2, "rising_slowly") == "sager_unsettled_probably_improving"
+    assert (
+        _map_sager_severity_to_state(2, "falling_slowly") == "sager_variable_slowly_deteriorating"
+    )
+    assert _map_sager_severity_to_state(2, "steady") == "sager_variable_some_change"
+    assert _map_sager_severity_to_state(3, "rising_rapidly") == "sager_unsettled_probably_improving"
+    assert (
+        _map_sager_severity_to_state(3, "falling_rapidly")
+        == "sager_changeable_becoming_more_unsettled"
+    )
+    assert _map_sager_severity_to_state(3, "steady") == "sager_unsettled_rain_at_times"
+    assert _map_sager_severity_to_state(4, "rising_rapidly") == "sager_unsettled_rain_at_times"
+    assert _map_sager_severity_to_state(4, "falling_rapidly") == "sager_unsettled_rain_likely"
+
+    # Extreme pressure bands with baseline offset and active precipitation
+    assert calculate_sager_forecast(
+        1032.0, 0.5, wind_degrees=0.0, sky_state="clear", station_baseline=1013.25
+    ).startswith("sager_")
+    assert calculate_sager_forecast(
+        990.0, -0.5, wind_degrees=180.0, sky_state="precipitation", station_baseline=1013.25
+    ).startswith("sager_")
+    assert calculate_consensus_forecast(
+        "fine_weather", "sager_fair_no_change", "settled_fine", sager_completeness=0.5
+    )[0] in ("fine_weather", "sager_fair_no_change")

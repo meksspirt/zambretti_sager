@@ -64,6 +64,8 @@ def _get_base_attrs(d: ForecastData | None) -> dict:
         attrs["trend_rate_3h"] = d.trend_rate_3h
     if d.trend_r2 is not None:
         attrs["trend_r2"] = d.trend_r2
+    if d.tide_adjusted_delta_3h is not None:
+        attrs["tide_adjusted_delta_3h"] = d.tide_adjusted_delta_3h
     if d.altitude is not None:
         attrs["altitude_m"] = d.altitude
     if d.humidity is not None:
@@ -74,6 +76,8 @@ def _get_base_attrs(d: ForecastData | None) -> dict:
         attrs["apparent_temperature"] = d.apparent_temperature
     if d.cloud_base is not None:
         attrs["cloud_base_m"] = d.cloud_base
+    if d.sky_state is not None:
+        attrs["sky_state"] = d.sky_state
     if d.barometric_stress is not None:
         attrs["barometric_stress"] = d.barometric_stress
     if d.temperature_available:
@@ -83,12 +87,19 @@ def _get_base_attrs(d: ForecastData | None) -> dict:
         attrs["wind_degrees"] = d.wind_degrees
     if d.wind_speed is not None:
         attrs["wind_speed"] = d.wind_speed
+    if d.wind_evolution is not None:
+        attrs["wind_evolution"] = d.wind_evolution
+    if d.cyclone_bearing is not None:
+        attrs["cyclone_bearing"] = d.cyclone_bearing
+        attrs["cyclone_direction"] = d.cyclone_direction
     if d.consensus_state is not None:
         attrs["consensus_state"] = d.consensus_state
     if d.model_divergence is not None:
         attrs["model_divergence"] = d.model_divergence
     if d.confidence is not None:
         attrs["confidence"] = d.confidence
+    if d.applicability_warnings:
+        attrs["applicability_warnings"] = list(d.applicability_warnings)
     if d.wmo_tendency_code is not None:
         attrs["wmo_tendency_code"] = d.wmo_tendency_code
     if d.rain is not None:
@@ -117,6 +128,15 @@ SENSOR_DESCRIPTIONS: tuple[ZambrettiSensorEntityDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=SAGER_OPTIONS,
         value_fn=lambda d: d.sager_state if d.p_now is not None else None,
+        attrs_fn=lambda d, _: {
+            **({"wind_evolution": d.wind_evolution} if d.wind_evolution is not None else {}),
+            **({"sky_state": d.sky_state} if d.sky_state is not None else {}),
+            **(
+                {"sager_completeness": d.sager_completeness}
+                if d.sager_completeness is not None
+                else {}
+            ),
+        },
     ),
     ZambrettiSensorEntityDescription(
         key="zambretti_6h",
@@ -289,6 +309,25 @@ SENSOR_DESCRIPTIONS: tuple[ZambrettiSensorEntityDescription, ...] = (
             **({"skill_score_24h": d.skill_score_24h} if d.skill_score_24h is not None else {}),
             **({"rain_accuracy": d.rain_accuracy} if d.rain_accuracy is not None else {}),
             **({"rain_brier_score": d.rain_brier_score} if d.rain_brier_score is not None else {}),
+            **(
+                {"rain_climatology_rate": d.rain_climatology_rate}
+                if d.rain_climatology_rate is not None
+                else {}
+            ),
+            **(
+                {"rain_brier_skill_score": d.rain_brier_skill_score}
+                if d.rain_brier_skill_score is not None
+                else {}
+            ),
+            **({"rain_roc_auc": d.rain_roc_auc} if d.rain_roc_auc is not None else {}),
+            **({"storm_csi": d.storm_csi} if d.storm_csi is not None else {}),
+            **({"storm_f1": d.storm_f1} if d.storm_f1 is not None else {}),
+            **({"morning_accuracy": d.morning_accuracy} if d.morning_accuracy is not None else {}),
+            **(
+                {"non_morning_accuracy": d.non_morning_accuracy}
+                if d.non_morning_accuracy is not None
+                else {}
+            ),
         },
     ),
     ZambrettiSensorEntityDescription(
@@ -311,6 +350,7 @@ SENSOR_DESCRIPTIONS: tuple[ZambrettiSensorEntityDescription, ...] = (
             "wind_factor": d.wind_factor,
             "seasonal_factor": d.seasonal_factor,
             "precip_bias": d.precip_bias,
+            "precip_scale": d.precip_scale,
             "pressure_bias": d.pressure_bias,
         },
     ),
@@ -356,15 +396,22 @@ class WeatherSensor(ZambrettiEntity, SensorEntity):
             "station_pressure_hpa",
             "wind_degrees",
             "wind_speed",
+            "wind_evolution",
             "humidity_%",
             "dew_point",
             "apparent_temperature",
             "cloud_base_m",
+            "sky_state",
             "barometric_stress",
             "temperature",
             "altitude_m",
             "trend_rate_3h",
             "trend_r2",
+            "tide_adjusted_delta_3h",
+            "cyclone_bearing",
+            "cyclone_direction",
+            "sager_completeness",
+            "applicability_warnings",
             "consensus_state",
             "model_divergence",
             "confidence",
@@ -375,6 +422,7 @@ class WeatherSensor(ZambrettiEntity, SensorEntity):
             "wind_factor",
             "seasonal_factor",
             "precip_bias",
+            "precip_scale",
             "pressure_bias",
             "adaptive_damping",
             "mae_6h",
@@ -383,6 +431,13 @@ class WeatherSensor(ZambrettiEntity, SensorEntity):
             "skill_score_24h",
             "rain_accuracy",
             "rain_brier_score",
+            "rain_climatology_rate",
+            "rain_brier_skill_score",
+            "rain_roc_auc",
+            "storm_csi",
+            "storm_f1",
+            "morning_accuracy",
+            "non_morning_accuracy",
         }
     )
 

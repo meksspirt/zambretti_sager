@@ -6,3 +6,30 @@ reset_calibration:
       selector:
         config_entry:
           integration: zambretti_sager
+
+export_ledger:
+  fields:
+    entry_id:
+      required: false
+      example: "01JABC123DEF456GHI789"
+      selector:
+        config_entry:
+          integration: zambretti_sager
+    format:
+      required: false
+      default: "json"
+      example: "json"
+      selector:
+        select:
+          options:
+            - "json"
+            - "csv"
+
+get_synoptic_summary:
+  fields:
+    entry_id:
+      required: false
+      example: "01JABC123DEF456GHI789"
+      selector:
+        config_entry:
+          integration: zambretti_sager

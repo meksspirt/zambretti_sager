@@ -1,7 +1,7 @@
 # Zambretti & Sager Weather Forecaster
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/custom-components/hacs)
-![Version](https://img.shields.io/badge/version-2.5.1-blue.svg)
+![Version](https://img.shields.io/badge/version-2.6.0-blue.svg)
 
 A Home Assistant custom integration that provides local weather forecasting using the classic Zambretti and Sager barometric algorithms — no cloud weather API subscription required.
 
@@ -35,17 +35,18 @@ After installation, click here to start setup:
 
 The integration includes a built-in **Lovelace card** (`Modern`, `Compact Tile`, and `Vintage Aneroid Barometer` styles) with a lazy-loaded visual configuration editor, animated SVG weather icons, night mode, wind compass/Beaufort info, precipitation probability gauge, alert chips, verification/calibration badges, `hass-more-info` dialogs, and an interactive 24-hour pressure/precipitation chart with touch/mouse scrubbing. It is registered automatically under `/zambretti_sager_card/zambretti-weather-card.js` — no manual Lovelace resource setup needed in Storage mode.
 
-- **Zambretti Forecast** — 27 localized forecast states (from the 32-point Zambretti scale plus `stable`) derived from 3-hour barometric trends, season, and wind direction (hemisphere-aware)
-- **Sager Weathercaster** — wind-refined synoptic forecast based on pressure zone (`fair` / `changeable` / `unsettled`), 3-hour trend, and wind quadrant (with Southern Hemisphere inversion)
+- **Zambretti Forecast** — 27 localized states (from the 32-point Zambretti scale plus `stable`) derived from S₂ tide-compensated 3-hour trends, slow-front 6h detection with hysteresis, severe drop storm boost, season, and wind direction (hemisphere-aware)
+- **Full Offline 5-Factor Sager Weathercaster** — combines baseline-adjusted pressure zone (5-band refinement), tide-compensated 3h trend, wind quadrant, 6-hour wind evolution (`backing`/`veering`/`steady`/`calm`, SH-inverted), and synthesized sky state (from `rain`, `humidity`, LCL, fog, and optional `cloud_sensor`)
 - **Extended Forecasts (`+6h`, `+12h`, `+24h`)** — multi-window rate blending (`12h`/`6h`/regression/`3h`), uniform 15-minute resampled recency-weighted regression, `R²` confidence scaling on all horizons, exponential synoptic decay, deep-anomaly wave exhaustion, and gentle station-baseline reversion
 - **Native `weather` Entity** — standard Home Assistant `weather` entity with hourly (`+6h`, `+12h`, `+24h`) and daily (`+24h`) forecasts, per-horizon night detection and precipitation probability, plus low-cloud stratus override (`RH` + `LCL`) for winter inversions
-- **Atmospheric & Biometeorological Metrics** — `precipitation_probability`, `snow_probability`, `fog_probability`, `apparent_temperature` (Wind Chill & Rothfusz Heat Index), `cloud_base` (Espy's LCL), `barometric_stress`, and WMO `0–8` pressure tendency
-- **Ensemble Consensus** — weighted Zambretti (`0.4`) + Sager (`0.3`) + least-squares regression (`0.3`) consensus with `model_divergence` and a 0–100% `forecast_confidence` score (5% step + 4% hysteresis to minimize Recorder churn)
-- **Weighted Multi-Horizon Verification Ledger** — stores forecasts every 6 hours and scores them across `+6h`, `+12h`, `+24h` pressure and a 12-hour precipitation window, exposing `forecast_accuracy_24h` (`mae_6h`, `mae_12h`, `mae_24h`, `skill_score_24h`, `rain_accuracy`, `rain_brier_score`) and `last_forecast_hit`
-- **Closed-Loop Adaptive Calibration** — self-tunes 5 parameters (`adaptive_damping`, `wind_factor`, `seasonal_factor`, `precip_bias`, `pressure_bias`) strictly from verified pressure and observed weather/rain truth, with a `zambretti_sager.reset_calibration` service
-- **All-Precipitation Sensor Support** — optional rain/precipitation sensor accepts `binary_sensor` and `sensor` entities: binary (`on`/`off`), string/enum (`"None"`, `"Rain"`, `"Snow"`, `"Rain and Snow"`, etc.), cumulative totals, and rate sensors with a trace filter (`>= 0.2 mm/h` or `>= 0.008 in/h`)
+- **Atmospheric, Synoptic & Biometeorological Metrics** — `precipitation_probability` (with rear-of-cyclone wet persistence), `snow_probability`, `fog_probability`, `apparent_temperature` (Wind Chill & Rothfusz Heat Index), `cloud_base` (Espy's LCL), `barometric_stress`, WMO `0–8` pressure tendency, Buys Ballot cyclone bearing, and `applicability_warnings` (`low_latitude` / `high_altitude`)
+- **Dynamic Ensemble Consensus** — Zambretti, Sager, and least-squares regression consensus with dynamic weights driven by `sager_completeness`, `model_divergence`, and a 0–100% `forecast_confidence` score (5% step + 4% hysteresis, with mid-latitude/altitude penalties)
+- **Scientific Verification Ledger** — stores forecasts every 6 hours and scores them across `+6h`, `+12h`, `+24h` pressure and a 12-hour precipitation window, exposing `forecast_accuracy_24h` (`mae_6h`/`12h`/`24h`, `skill_score_24h`, `rain_accuracy`, `rain_brier_score`, `rain_climatology_rate`, `rain_brier_skill_score`, `rain_roc_auc`, `storm_csi`, `storm_f1`, `morning_accuracy`, `non_morning_accuracy`) and `last_forecast_hit`
+- **Closed-Loop 6-Parameter Adaptive Calibration** — self-tunes `adaptive_damping`, `wind_factor`, `seasonal_factor`, `precip_bias` (`±25%`), `precip_scale` (online Brier-loss scaling), and `pressure_bias` strictly from verified pressure and observed weather/rain truth, with `zambretti_sager.reset_calibration`
+- **Response Services for Science & HA Assist / LLMs** — `zambretti_sager.export_ledger` (JSON/CSV with full methodological metadata) and `zambretti_sager.get_synoptic_summary` (24h pressure trajectory, WMO tendency, wind evolution, cyclone bearing, and ledger skill metrics)
+- **All-Precipitation & Optional Cloud Sensors** — rain/precipitation selector accepts `binary_sensor` and `sensor` entities (binary, string/enum, cumulative, or rate with trace filter `>= 0.2 mm/h` / `>= 0.008 in/h`); optional `cloud_sensor` accepts `%` or daytime `lx`/`lux`/`W/m²`
 - **Alert Binary Sensors & Automations** — `pressure_falling_rapidly`, `storm_warning`, `frost_risk`, and `fog_risk` with configurable thresholds, plus device triggers and Home Assistant bus events
-- **Sea Level Pressure Correction & Local-First Altitude** — temperature-compensated barometric reduction with automatic MSLP/QNH sensor detection, Local-First elevation resolution (persisted/HA home elevation → Open-Elevation → Open-Meteo), and automatic migration of legacy `0 m` entries
+- **PDAS Geopotential MSLP & 12h Mean Temperature** — WMO/PDAS standard atmosphere reduction using geopotential height and a rolling 12-hour mean outdoor temperature (`TemperatureHistoryBuffer`), automatic MSLP/QNH detection, Local-First elevation resolution, and automatic migration of legacy `0 m` entries
 - **Outage Resilience & Recorder Shielding** — 15-minute sensor outage grace period holding the last valid snapshot during brief dropouts, 25-hour in-memory rolling history buffer with bracketed interpolation, and `_unrecorded_attributes` to prevent database bloat
 - **Localization** — **21 locales** supported across Home Assistant config/options flows, entity states, device triggers, services, and the Lovelace card / visual editor
 
@@ -83,6 +84,7 @@ Then configure:
    - **Temperature Sensor** *(optional)* — outdoor temperature sensor (`°C`, `°F`, `K`) for accurate sea-level pressure reduction, apparent temperature, dew point, cloud base, and snow/frost calculations
    - **Humidity Sensor** *(optional)* — outdoor relative humidity (`%`) to refine precipitation probability, dew point, fog, cloud base, and heat index
    - **Rain / Precipitation Sensor** *(optional)* — any `sensor` or `binary_sensor` reporting precipitation (`on`/`off`, enum/string such as `sensor.openweathermap_precipitation_kind`, cumulative `total`/`total_increasing`, or intensity `mm/h`/`in/h`) for the 12-hour verification window
+   - **Cloud / Illuminance Sensor** *(optional)* — cloud coverage (`%`) or daytime illuminance/irradiance (`lx`/`lux`/`W/m²`) used to refine Sager's sky state estimate
    - **Alert Thresholds** *(optional)* — **Rapid Fall Threshold** (default `1.6 hPa/3h`, range `0.3–10.0`), **Storm Precipitation Threshold** (default `75%`, range `30–100`), **Frost Temperature Threshold** (default `2.0 °C`, range `-20.0–10.0`), and **Fog Humidity Threshold** (default `95.0%`, range `70–100`)
    - **Enable Sea Level Pressure Correction** — enable if your barometer reports absolute station pressure above sea level
    - **Location** — select your weather station coordinates on the map (pre-filled from Home Assistant home location)
@@ -104,8 +106,8 @@ Each configured station creates **22 sensors** (15 primary + 7 diagnostic), **4 
 
 | Entity | Domain | Values / Unit | Description |
 |---|---|---|---|
-| **Zambretti Forecast** | `sensor` | `enum` (27 states, e.g. `Settled Fine`, `Changeable, Some Rain`, `Showery, Bright Intervals`, `Rain, Worse Later`) | Current Zambretti weather prediction for the next ~12 hours, with observation, consensus, and `pressure_sensor` attributes. |
-| **Sager Forecast** | `sensor` | `enum` (11 states, e.g. `Fair, improving`, `Unsettled, rain likely`) | Wind-enhanced Sager Weathercaster prediction combining barometric pressure zone, 3-hour trend, and wind quadrant. |
+| **Zambretti Forecast** | `sensor` | `enum` (27 states, e.g. `Settled Fine`, `Changeable, Some Rain`, `Showery, Bright Intervals`, `Rain, Worse Later`) | Current Zambretti weather prediction for the next ~12 hours, with observation, consensus, `tide_adjusted_delta_3h`, `wind_evolution`, `sky_state`, `cyclone_bearing`/`cyclone_direction`, `applicability_warnings`, and `pressure_sensor` attributes. |
+| **Sager Forecast** | `sensor` | `enum` (11 states, e.g. `Fair, improving`, `Unsettled, rain likely`) | Offline 5-factor Sager Weathercaster prediction combining baseline-adjusted pressure zone, tide-compensated 3h trend, wind quadrant, 6h wind evolution (`backing`/`veering`), and sky state (exposes `wind_evolution`, `sky_state`, `sager_completeness`). |
 | **Zambretti Forecast 6h** | `sensor` | `enum` (27 states) | Extrapolated Zambretti prediction for `+6 hours` (exposes `predicted_pressure_hpa`). |
 | **Zambretti Forecast 12h** | `sensor` | `enum` (27 states) | Extrapolated Zambretti prediction for `+12 hours` (exposes `predicted_pressure_hpa`). |
 | **Zambretti Forecast 24h** | `sensor` | `enum` (27 states) | Extrapolated Zambretti prediction for `+24 hours` (exposes `predicted_pressure_hpa`). |
@@ -127,9 +129,9 @@ Each configured station creates **22 sensors** (15 primary + 7 diagnostic), **4 
 | **Station Pressure** | `sensor` | `hPa` (`atmospheric_pressure`) | Raw station pressure as reported by the configured barometer before sea-level reduction. |
 | **WMO Pressure Tendency** | `sensor` | `0–8` (WMO code) | WMO code table 0200 tendency characteristic (`0–3`: rising/falling shapes, `4`: steady, `5–8`: falling/rising shapes; exposes `tendency` attribute). |
 | **Model Divergence** | `sensor` | `0–100 %` | Spread between Zambretti, Sager, and pressure regression severities (`0%` = full agreement). |
-| **Forecast Accuracy (24h)** | `sensor` | `0–100 %` (initially `Unknown`) | Rolling weighted multi-horizon score over up to 60 verified forecasts (`Unknown` during the first 24 hours). Attributes expose `calibration_samples`, `adaptive_damping`, `mae_6h`, `mae_12h`, `mae_24h`, `skill_score_24h`, `rain_accuracy`, and `rain_brier_score`. |
+| **Forecast Accuracy (24h)** | `sensor` | `0–100 %` (initially `Unknown`) | Rolling weighted multi-horizon score over up to 60 verified forecasts (`Unknown` during the first 24 hours). Attributes expose `calibration_samples`, `adaptive_damping`, `mae_6h`/`12h`/`24h`, `skill_score_24h`, `rain_accuracy`, `rain_brier_score`, `rain_climatology_rate`, `rain_brier_skill_score`, `rain_roc_auc`, `storm_csi`, `storm_f1`, `morning_accuracy`, and `non_morning_accuracy`. |
 | **Last Forecast Hit** | `sensor` | `hit` / `miss` (initially `Unknown`) | Outcome of the most recently verified forecast (`hit` when weighted score `≥ 0.5`; `Unknown` until 24h after setup or calibration reset). |
-| **Adaptive Damping** | `sensor` | `0.45–0.85` (default `0.65`) | Self-calibrated extrapolation damping exponent; attributes also report `calibration_samples`, `wind_factor`, `seasonal_factor`, `precip_bias`, and `pressure_bias`. Reset via `zambretti_sager.reset_calibration`. |
+| **Adaptive Damping** | `sensor` | `0.45–0.85` (default `0.65`) | Self-calibrated extrapolation damping exponent; attributes also report `calibration_samples`, `wind_factor`, `seasonal_factor`, `precip_bias`, `precip_scale`, and `pressure_bias`. Reset via `zambretti_sager.reset_calibration`. |
 | **Last Update** | `sensor` | `timestamp` | UTC timestamp of the most recent forecast calculation. |
 
 ### Binary Sensors — Alerts (4)
@@ -145,56 +147,61 @@ Each configured station creates **22 sensors** (15 primary + 7 diagnostic), **4 
 
 ### Zambretti Algorithm
 
-Analyzes temperature-compensated sea-level barometric pressure trends over the past 3 hours (`ΔP = P_now − P_3h`):
+Analyzes S₂ tide-compensated sea-level barometric pressure trends (`ΔP_adj`, adjusted for `A(φ) = 1.16 · cos³(φ)` semi-diurnal tides):
 
-- **Falling** (`ΔP ≤ −1.6 hPa`) — indices `1–9` (worsening weather)
-- **Steady** (`−1.6 < ΔP < +1.6 hPa`) — indices `10–19` (stable/changeable conditions)
-- **Rising** (`ΔP ≥ +1.6 hPa`) — indices `20–32` (improving weather)
+- **Falling** (`ΔP_adj ≤ −1.6 hPa`, hysteresis `≤ −1.3 hPa`, or sustained 6h drop `≤ −2.0 hPa` with `R² ≥ 0.5`) — indices `1–9` (with storm boost `+1` at `≤ −3.5` and `+2` at `≤ −5.0 hPa/3h`)
+- **Steady** — indices `10–19` (stable/changeable conditions)
+- **Rising** (`ΔP_adj ≥ +1.6 hPa`, hysteresis `≥ +1.3 hPa`, or sustained 6h rise `≥ +2.0 hPa` with `R² ≥ 0.5`) — indices `20–32` (improving weather)
 
 Effective pressure is adjusted for hemisphere-aware season (`±1.0 hPa × seasonal_factor`) and wind direction (`±1.5 hPa × wind_factor`), with strict group-level clamping across 27 distinct states.
 
-### Sager Algorithm
+### Sager Algorithm (Offline 5-Factor Upgrade)
 
-Combines sea-level pressure zone (`> 1020 hPa` Fair, `1005–1020 hPa` Changeable, `< 1005 hPa` Unsettled), 3-hour pressure trend (`±0.7` / `±1.4 hPa`), and wind quadrant (`northerly`, `easterly`, `southerly`, `westerly`, inverted across the equator for `latitude < 0`) to produce 11 localized forecasts.
+Combines baseline-adjusted pressure zone (`±10 hPa` offset from `station_baseline`, 5-band refinement), tide-compensated 3-hour pressure trend (`±0.7` / `±1.4 hPa`), wind quadrant (Southern Hemisphere inverted), 6-hour wind evolution (`backing` / `veering` / `steady` / `calm` from `WindHistoryBuffer`), and synthesized sky state (from `rain`, `humidity`, LCL, fog, and optional `cloud_sensor`) to produce 11 localized forecasts plus `sager_completeness` (`0.25–1.0`).
 
 ### Extended Extrapolations (`+6h`, `+12h`, `+24h`)
 
 Blends multi-window pressure rates (`12h`, `6h`, recency-weighted 15-minute resampled least-squares regression, and `3h`), scales rates by `R²` across all horizons, applies exponential synoptic decay `f(t) = (τ / 3) · (1 − exp(−t / τ))` where `τ = 20 · α`, attenuates runaway rates during deep pressure anomalies, gently reverts toward the station's rolling baseline (without pulling down steady or rising anticyclones), applies calibrated `pressure_bias`, and clamps results to `[950, 1060] hPa`.
 
-### Sea Level Pressure Correction
+### Sea Level Pressure Correction (PDAS / WMO)
 
-When enabled for an absolute barometer (and not bypassed by automatic MSLP/QNH detection), station pressure is reduced to Mean Sea Level Pressure using the barometric formula:
+When enabled for an absolute barometer (and not bypassed by automatic MSLP/QNH detection), station pressure is reduced to Mean Sea Level Pressure using geopotential height `H = (R_e × h) / (R_e + h)` and the rolling **12-hour mean outdoor temperature** (`TemperatureHistoryBuffer`):
 
 ```text
-P_sea = P_abs / (1 − (0.0065 × h) / (T + 0.0065 × h + 273.15))^5.257
+T_0 = T_s + 0.0065 × H
+P_0 = P_s × (T_0 / T_s)^5.255877
 ```
 
 Station altitude `h` is resolved using a Local-First strategy (persisted entry value → Home Assistant elevation if `> 0 m` and coordinates match home within `0.005°` → Open-Elevation API → Open-Meteo API → Home Assistant fallback).
 
-### Ensemble Consensus and Confidence
+### Dynamic Ensemble Consensus, Confidence & Cyclone Bearing
 
-Zambretti (`0.4`), Sager (`0.3`), and least-squares regression (`0.3`) each vote on forecast severity (`0–5`), producing `consensus_state`, `sensor.model_divergence`, and `sensor.forecast_confidence` (0–100%, rounded to 5% with 4% hysteresis).
+Zambretti, Sager, and least-squares regression vote on forecast severity (`0–5`) using dynamic weights based on `sager_completeness` (up to `0.45` for Sager when all offline inputs are present), producing `consensus_state`, `sensor.model_divergence`, and `sensor.forecast_confidence` (0–100%, rounded to 5% with 4% hysteresis, penalized outside mid-latitudes `|lat| < 25°` or above `1000 m`). During falling pressure with active wind outside `|lat| < 10°`, Buys Ballot's law estimates the approximate bearing to the low-pressure center (`cyclone_bearing`, `cyclone_direction`).
 
-### Forecast Verification Ledger & Closed-Loop Calibration
+### Forecast Verification Ledger & Closed-Loop 6-Parameter Calibration
 
-Every six hours the current forecast is saved to `.storage/zambretti_sager.<entry_id>.ledger` (up to 200 records). Intermediate pressures are captured around `+6h` (`5.0–7.5h`) and `+12h` (`11.0–13.5h`), and precipitation is tracked across a **12-hour window**. At `T+24h`, each forecast is scored using weighted criteria:
+Every six hours the current forecast is saved to `.storage/zambretti_sager.<entry_id>.ledger` (up to 200 records), tagged with `is_morning_solar` (`07:30–10:30` local solar time). Intermediate pressures are captured around `+6h` (`5.0–7.5h`) and `+12h` (`11.0–13.5h`), and precipitation is tracked across a **12-hour window**. At `T+24h`, each forecast is scored using weighted criteria:
 
 - **`+6h` pressure** within `±2.5 hPa` (**30%**)
 - **`+12h` pressure** within `±3.5 hPa` (**30%**)
 - **`+24h` pressure** within `±4.0–5.0 hPa` (**20%**)
 - **12h precipitation** (`precip_probability ≥ 50%` vs observed rain/snow, **20%**)
 
-A forecast counts as a `hit` when its weighted score is `≥ 0.5` (and predicted vs observed state severity stays within 1 step). Once at least `3` verified samples exist, the ledger calibrates:
+A forecast counts as a `hit` when its weighted score is `≥ 0.5` (and predicted vs observed state severity stays within 1 step). Alongside `rain_brier_skill_score`, `rain_roc_auc`, `storm_csi`, `storm_f1`, and `morning_accuracy` / `non_morning_accuracy`, once at least `3` verified samples exist the ledger calibrates:
 
 - `adaptive_damping` (`0.45–0.85`, default `0.65`) via weighted RMSE minimization
 - `wind_factor` & `seasonal_factor` (`0.25–1.75`, default `1.0`) strictly from observed rain/weather truth
-- `precip_bias` (`−15%..+15%`, default `0.0%`) from precipitation hits/misses
+- `precip_bias` (`−25%..+25%`, default `0.0%`) from precipitation hits/misses
+- `precip_scale` (`0.55–1.25`, default `1.0`) via online Platt-style Brier-loss minimization
 - `pressure_bias` (`−2.0..+2.0 hPa`, default `0.0 hPa`, step `0.1 hPa`) with gentle decay toward `0.0` on accurate forecasts
 
 ### Device Triggers, Events & Services
 
 - **Bus events & device triggers**: `zambretti_sager_forecast_changed` (`forecast_changed`), `zambretti_sager_forecast_horizon_changed` (`horizon_changed`), and `zambretti_sager_pressure_drop_alert` (`pressure_drop`).
-- **Service**: `zambretti_sager.reset_calibration` (optional `entry_id` target) clears ledger records and restores all 5 calibration parameters to their defaults.
+- **Services**:
+  - `zambretti_sager.reset_calibration` — clears ledger records and restores all 6 calibration parameters to defaults.
+  - `zambretti_sager.export_ledger` (`SupportsResponse.ONLY`) — exports verification records, skill metrics, and specification metadata as `json` or `csv`.
+  - `zambretti_sager.get_synoptic_summary` (`SupportsResponse.ONLY`) — returns a structured JSON synoptic snapshot (24h pressure trajectory, WMO tendency description, wind evolution, cyclone bearing, comfort/atmosphere metrics, forecasts, applicability warnings, and verification summary) ready for Home Assistant Assist / local LLMs.
 
 ## Removal
 
@@ -215,7 +222,7 @@ The setup UI, entity states, device triggers, service descriptions, and Lovelace
 
 - Home Assistant `2024.1.0` or newer
 - A barometric pressure sensor
-- Optional: wind direction, wind speed, outdoor temperature, outdoor humidity, and rain/precipitation sensors
+- Optional: wind direction, wind speed, outdoor temperature, outdoor humidity, rain/precipitation, and cloud/illuminance sensors
 
 ## Troubleshooting
 

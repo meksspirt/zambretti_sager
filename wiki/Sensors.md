@@ -30,8 +30,8 @@ Each configured station creates **27 entities** grouped under a single **Service
 
 | Sensor | Translation Key | Device Class / Unit | Description |
 |---|---|---|---|
-| **Zambretti Forecast** | `zambretti_forecast` | `enum` (27 states) | Current Zambretti weather prediction for the next ~12h, plus observation/consensus attributes and `pressure_sensor`. |
-| **Sager Forecast** | `sager_forecast` | `enum` (11 states) | Wind-enhanced Sager Weathercaster forecast (pressure zone + 3h trend + wind quadrant). |
+| **Zambretti Forecast** | `zambretti_forecast` | `enum` (27 states) | Current Zambretti weather prediction for the next ~12h, plus observation/consensus/synoptic attributes and `pressure_sensor`. |
+| **Sager Forecast** | `sager_forecast` | `enum` (11 states) | Offline 5-factor Sager Weathercaster forecast (baseline-adjusted pressure zone + tide-compensated 3h trend + wind quadrant + 6h wind evolution + sky state). Attrs: `wind_evolution`, `sky_state`, `sager_completeness`. |
 | **Zambretti Forecast 6h** | `zambretti_forecast_6h` | `enum` (27 states) | `+6h` extrapolated Zambretti state; attribute `predicted_pressure_hpa`. |
 | **Zambretti Forecast 12h** | `zambretti_forecast_12h` | `enum` (27 states) | `+12h` extrapolated Zambretti state; attribute `predicted_pressure_hpa`. |
 | **Zambretti Forecast 24h** | `zambretti_forecast_24h` | `enum` (27 states) | `+24h` extrapolated Zambretti state; attribute `predicted_pressure_hpa`. |
@@ -57,9 +57,9 @@ All diagnostic sensors carry `EntityCategory.DIAGNOSTIC`:
 | **Station Pressure** | `station_pressure` | `atmospheric_pressure` (`hPa`) | Raw station pressure before sea-level reduction. |
 | **WMO Pressure Tendency** | `wmo_tendency_code` | `0–8` (code) | WMO code table 0200 3-hour tendency characteristic; exposes `tendency` attribute. |
 | **Model Divergence** | `model_divergence` | `%` (`0–100`) | Spread between Zambretti, Sager, and pressure regression severities (`0%` = full agreement). |
-| **Forecast Accuracy (24h)** | `forecast_accuracy_24h` | `%` (`0–100`, initially `Unknown`) | Rolling weighted multi-horizon score over up to 60 verified forecasts. Attributes: `calibration_samples`, `adaptive_damping`, `mae_6h`, `mae_12h`, `mae_24h`, `skill_score_24h`, `rain_accuracy`, `rain_brier_score`. |
+| **Forecast Accuracy (24h)** | `forecast_accuracy_24h` | `%` (`0–100`, initially `Unknown`) | Rolling weighted multi-horizon score over up to 60 verified forecasts. Attributes: `calibration_samples`, `adaptive_damping`, `mae_6h`/`12h`/`24h`, `skill_score_24h`, `rain_accuracy`, `rain_brier_score`, `rain_climatology_rate`, `rain_brier_skill_score`, `rain_roc_auc`, `storm_csi`, `storm_f1`, `morning_accuracy`, `non_morning_accuracy`. |
 | **Last Forecast Hit** | `last_forecast_hit` | `enum` (`hit` / `miss`, initially `Unknown`) | Result of the latest verified forecast (`hit` when weighted score `≥ 0.5`). |
-| **Adaptive Damping** | `adaptive_damping` | `0.45–0.85` (default `0.65`) | Self-calibrated damping exponent; attributes expose `calibration_samples`, `wind_factor`, `seasonal_factor`, `precip_bias`, and `pressure_bias`. |
+| **Adaptive Damping** | `adaptive_damping` | `0.45–0.85` (default `0.65`) | Self-calibrated damping exponent; attributes expose `calibration_samples`, `wind_factor`, `seasonal_factor`, `precip_bias`, `precip_scale`, and `pressure_bias`. |
 | **Last Update** | `last_update` | `timestamp` | UTC timestamp of the latest successful forecast calculation. |
 
 ---
@@ -90,12 +90,17 @@ All diagnostic sensors carry `EntityCategory.DIAGNOSTIC`:
 | `pressure_6h_ago` / `pressure_12h_ago` / `pressure_24h_ago` | Historical pressures (`hPa`, when available) |
 | `pressure_change_24h` | 24-hour pressure change (`hPa`, when available) |
 | `trend_rate_3h` / `trend_r2` | 6-hour least-squares regression slope (`hPa/3h`) and `R²` |
+| `tide_adjusted_delta_3h` | S₂ semi-diurnal tide-compensated 3-hour pressure delta (`hPa`) |
 | `altitude_m` | Resolved station altitude (`m`) |
 | `temperature` / `apparent_temperature` / `dew_point` | Temperatures in `°C` (when temperature/humidity configured) |
 | `humidity_%` | Relative humidity (`%`, when configured) |
 | `cloud_base_m` | LCL cloud base (`m`, when temperature & humidity configured) |
+| `sky_state` | Synthesized Sager sky state (`clear` / `partly_cloudy` / `mostly_cloudy` / `overcast` / `precipitation`) |
 | `barometric_stress` | Barometric stress index (`0–100%`) |
 | `wind_direction` / `wind_degrees` / `wind_speed` | Compass string, bearing (`°`), and speed (`m/s`) |
+| `wind_evolution` | 6-hour wind rotation (`backing` / `veering` / `steady` / `calm`) |
+| `cyclone_bearing` / `cyclone_direction` | Estimated Buys Ballot bearing (`°`) and compass direction to approaching low-pressure center |
+| `applicability_warnings` | List of active physical bounds warnings (`low_latitude`, `high_altitude`) |
 | `consensus_state` / `model_divergence` / `confidence` | Ensemble consensus state, divergence (`%`), and confidence (`%`) |
 | `wmo_tendency_code` | WMO code `0–8` |
 | `rain` | Current boolean precipitation state (when rain sensor configured) |
@@ -186,8 +191,10 @@ States are returned as translation keys and localized by Home Assistant and the 
 | `horizon_changed` | `zambretti_sager_forecast_horizon_changed` | `entry_id`, `changes` (`6h`, `12h`, `24h` old/new) |
 | `pressure_drop` | `zambretti_sager_pressure_drop_alert` | `entry_id`, `pressure`, `delta_3h`, `threshold` |
 
-### Service
-- `zambretti_sager.reset_calibration` — optional `entry_id` field; clears stored ledger records and resets all 5 calibration parameters (`adaptive_damping`, `wind_factor`, `seasonal_factor`, `precip_bias`, `pressure_bias`).
+### Services
+- `zambretti_sager.reset_calibration` — optional `entry_id` field; clears stored ledger records and resets all 6 calibration parameters (`adaptive_damping`, `wind_factor`, `seasonal_factor`, `precip_bias`, `precip_scale`, `pressure_bias`).
+- `zambretti_sager.export_ledger` (`SupportsResponse.ONLY`) — exports ledger records, summary metrics, and methodological metadata as `json` or `csv`.
+- `zambretti_sager.get_synoptic_summary` (`SupportsResponse.ONLY`) — returns a structured JSON synoptic snapshot for Home Assistant Assist / local LLMs.
 
 ---
 

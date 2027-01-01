@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.6.0] - 2027-01-01
+
+### Full Offline 5-Factor Sager, Barometric Physics, Scientific Ledger & Assist Tools
+
+#### 1. Full Offline 5-Factor Sager & Dynamic Ensemble (`history.py`, `algorithms.py`, `config_flow.py`, `coordinator.py`)
+- Added `WindHistoryBuffer` (7-hour rolling buffer) to classify 6-hour wind evolution (`backing`, `veering`, `steady`, `calm`) with North wrap-around (`350° → 20°`, `10° → 340°`) handling and Recorder warm-up.
+- Added `classify_sky_state()` synthesizing sky state (`clear`, `partly_cloudy`, `mostly_cloudy`, `overcast`, `precipitation`) from `rain`, `humidity`, `cloud_base` (LCL), `fog_probability`, and an optional new `cloud_sensor` (`%`, daytime `lx`/`lux`, or `W/m²`).
+- Upgraded `calculate_sager_forecast()` with hemisphere-aware `backing`/`veering` rules, sky state refinements, bounded `station_baseline` offset (`±10 hPa`), and finer pressure band adjustments (`> 1028 hPa`, `< 995 hPa`).
+- Added `calculate_sager_completeness()` (`0.25–1.0`) and dynamic ensemble weights in `calculate_consensus_forecast()` (up to `0.45` Sager weight when full offline inputs are available).
+
+#### 2. Zambretti & Barometric Physics (`pressure_util.py`, `algorithms.py`, `history.py`, `coordinator.py`)
+- Upgraded MSLP reduction in `calculate_sea_level_pressure()` to the **PDAS / WMO standard atmosphere** with geopotential height `H = (R_e · h) / (R_e + h)` and exponent `5.255877`, fed by a new 12-hour rolling mean `TemperatureHistoryBuffer` to eliminate diurnal MSLP breathing.
+- Added **S₂ semi-diurnal barometric tide compensation** (`calculate_semidiurnal_tide_hpa()`, `calculate_tide_adjusted_delta_3h()`) using `A(φ) = 1.16 · cos³(φ)` peaking at 10:00 / 22:00 local solar time.
+- Added `classify_zambretti_trend()` with sustained **slow-front detection** over 6 hours (`R² ≥ 0.5`), threshold hysteresis (`±1.3 / ±1.6 hPa/3h`), and **severe drop storm boost** (`≤ −3.5` and `≤ −5.0 hPa/3h`).
+- Preserved rear-of-cyclone precipitation probability when rain persists, wind backs/approaches, or `RH ≥ 85%` without clearing winds.
+- Added physical applicability penalties and `applicability_warnings` (`low_latitude` for `|lat| < 25°`, `high_altitude` for `altitude > 1000 m`) in `calculate_forecast_confidence()`.
+
+#### 3. SimplyWatch-Grade Verification Metrics & Online Calibration (`ledger.py`)
+- Added `rain_climatology_rate`, **`rain_brier_skill_score`** (`1 − BS / BS_clim`), exact **`rain_roc_auc`** (Mann-Whitney U), **`storm_csi`**, and **`storm_f1`**.
+- Added **`morning_accuracy`** (`07:30–10:30` local solar window centered on `09:00`) vs **`non_morning_accuracy`**.
+- Added 6th calibration parameter **`precip_scale`** (`0.55–1.25`, step `0.03`) tuned via online Platt-style Brier-loss minimization alongside widened `precip_bias` (`±25%`).
+- Added **`zambretti_sager.export_ledger`** (`SupportsResponse.ONLY`) returning JSON or CSV with full methodological specification metadata.
+
+#### 4. HA Assist / LLM Synoptic Summary & Buys Ballot Cyclone Bearing (`__init__.py`, `services.yaml`, `sensor.py`, `diagnostics.py`, `translations/`)
+- Added `calculate_cyclone_bearing()` (Buys Ballot's law, hemisphere-aware) exposed via attributes and diagnostics.
+- Added **`zambretti_sager.get_synoptic_summary`** (`SupportsResponse.ONLY`) returning a structured JSON snapshot with 24h pressure trajectory, WMO tendency description, wind evolution, cyclone bearing, atmosphere/comfort metrics, forecasts, applicability warnings, and full ledger metrics.
+- Exposed new telemetry via conditional unrecorded attributes on existing sensors (keeping the 22-sensor layout intact) and updated `strings.json` and all 21 locale files with 100% key parity.
+- Bumped bundled Lovelace card and editor version to `v2.6.0`.
+
 ## [2.5.2] - 2026-12-26
 
 ### HACS Validation

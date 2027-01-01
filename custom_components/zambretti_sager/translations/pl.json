@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Próg gwałtownego spadku ciśnienia",
           "storm_precip_threshold": "Próg opadów dla ostrzeżenia burzowego",
           "frost_temp_threshold": "Próg temperatury dla przymrozków",
-          "fog_humidity_threshold": "Próg wilgotności dla mgły"
+          "fog_humidity_threshold": "Próg wilgotności dla mgły",
+          "cloud_sensor": "Czujnik zachmurzenia / natężenia światła (opcjonalny)"
         },
         "data_description": {
           "pressure_sensor": "Wybierz czujnik ciśnienia barometrycznego",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Spadek ciśnienia w ciągu 3 godzin (hPa) wyzwalający alert szybkiego spadku",
           "storm_precip_threshold": "Prawdopodobieństwo opadów (%), powyżej którego pojawia się ostrzeżenie burzowe",
           "frost_temp_threshold": "Temperatura (°C), przy której lub poniżej której zgłaszane jest ryzyko przymrozków",
-          "fog_humidity_threshold": "Wilgotność względna (%) wymagana wraz z modelem mgły do alertu o mgle"
+          "fog_humidity_threshold": "Wilgotność względna (%) wymagana wraz z modelem mgły do alertu o mgle",
+          "cloud_sensor": "Opcjonalny: zachmurzenie (%) lub dzienny czujnik natężenia światła dla stanu nieba Sager"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Próg gwałtownego spadku ciśnienia",
           "storm_precip_threshold": "Próg opadów dla ostrzeżenia burzowego",
           "frost_temp_threshold": "Próg temperatury dla przymrozków",
-          "fog_humidity_threshold": "Próg wilgotności dla mgły"
+          "fog_humidity_threshold": "Próg wilgotności dla mgły",
+          "cloud_sensor": "Czujnik zachmurzenia / natężenia światła (opcjonalny)"
         },
         "data_description": {
           "pressure_sensor": "Wybierz czujnik ciśnienia barometrycznego",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Spadek ciśnienia w ciągu 3 godzin (hPa) wyzwalający alert szybkiego spadku",
           "storm_precip_threshold": "Prawdopodobieństwo opadów (%), powyżej którego pojawia się ostrzeżenie burzowe",
           "frost_temp_threshold": "Temperatura (°C), przy której lub poniżej której zgłaszane jest ryzyko przymrozków",
-          "fog_humidity_threshold": "Wilgotność względna (%) wymagana wraz z modelem mgły do alertu o mgle"
+          "fog_humidity_threshold": "Wilgotność względna (%) wymagana wraz z modelem mgły do alertu o mgle",
+          "cloud_sensor": "Opcjonalny: zachmurzenie (%) lub dzienny czujnik natężenia światła dla stanu nieba Sager"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Próg gwałtownego spadku ciśnienia",
           "storm_precip_threshold": "Próg opadów dla ostrzeżenia burzowego",
           "frost_temp_threshold": "Próg temperatury dla przymrozków",
-          "fog_humidity_threshold": "Próg wilgotności dla mgły"
+          "fog_humidity_threshold": "Próg wilgotności dla mgły",
+          "cloud_sensor": "Czujnik zachmurzenia / natężenia światła (opcjonalny)"
         },
         "data_description": {
           "pressure_sensor": "Wybierz czujnik ciśnienia barometrycznego",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Spadek ciśnienia w ciągu 3 godzin (hPa) wyzwalający alert szybkiego spadku",
           "storm_precip_threshold": "Prawdopodobieństwo opadów (%), powyżej którego pojawia się ostrzeżenie burzowe",
           "frost_temp_threshold": "Temperatura (°C), przy której lub poniżej której zgłaszane jest ryzyko przymrozków",
-          "fog_humidity_threshold": "Wilgotność względna (%) wymagana wraz z modelem mgły do alertu o mgle"
+          "fog_humidity_threshold": "Wilgotność względna (%) wymagana wraz z modelem mgły do alertu o mgle",
+          "cloud_sensor": "Opcjonalny: zachmurzenie (%) lub dzienny czujnik natężenia światła dla stanu nieba Sager"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Wpis konfiguracji",
           "description": "Opcjonalny wpis. W przypadku braku resetuje wszystkie stacje."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Eksportuj dziennik weryfikacji",
+      "description": "Eksportuje zapisane rekordy weryfikacji i metadane specyfikacji jako JSON lub CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Wpis konfiguracji",
+          "description": "Opcjonalny wpis do eksportu. Jeśli pominięty, eksportuje wszystkie stacje."
+        },
+        "format": {
+          "name": "Format",
+          "description": "Format wyjściowy: json lub csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Pobierz podsumowanie synoptyczne",
+      "description": "Zwraca ustrukturyzowane podsumowanie JSON z 24-godz. trajektorią ciśnienia, rotacją wiatru i metrykami.",
+      "fields": {
+        "entry_id": {
+          "name": "Wpis konfiguracji",
+          "description": "Opcjonalny wpis do zapytania. Jeśli pominięty, zwraca wszystkie stacje."
         }
       }
     }

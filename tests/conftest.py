@@ -285,8 +285,15 @@ if "homeassistant" not in sys.modules:
 
         import homeassistant.core
 
+        class MockSupportsResponse:
+            NONE = "none"
+            OPTIONAL = "optional"
+            ONLY = "only"
+
         homeassistant.core.State = MockState
         homeassistant.core.callback = lambda fn: fn
+        homeassistant.core.SupportsResponse = MockSupportsResponse
+        homeassistant.core.ServiceResponse = dict
 
         import homeassistant.components.websocket_api
 

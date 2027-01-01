@@ -6,13 +6,13 @@ Classic local barometric weather forecasting for Home Assistant with a built-in 
 
 Provides local short-term weather forecasts by combining classic barometric algorithms with modern trend smoothing and self-verification:
 
-- **Zambretti Forecast** — 27 localized states from the 32-point scale based on 3-hour pressure trends, season, and wind direction
-- **Sager Weathercaster** — pressure-zone, 3-hour trend, and hemisphere-aware wind-quadrant forecast (11 states)
+- **Zambretti Forecast** — 27 localized states from the 32-point scale based on S₂ tide-compensated 3-hour trends, slow-front 6h detection with hysteresis, storm boost, season, and wind direction
+- **Offline 5-Factor Sager Weathercaster** — baseline-adjusted pressure zone, tide-compensated 3h trend, hemisphere-aware wind quadrant, 6h wind evolution (`backing`/`veering`), and synthesized sky state (11 states)
 - **Extended Horizons (`+6h`, `+12h`, `+24h`)** — multi-window rate blending, 15-minute resampled regression, and exponential synoptic decay
 - **Native `weather` Entity** — hourly (`+6h`, `+12h`, `+24h`) and daily (`+24h`) forecasts, night mode, snow/sleet/fog mapping, and low-cloud stratus detection (`RH` + `LCL`)
-- **22 Sensors & 4 Alert Binary Sensors** — precipitation, snow, and fog probabilities; apparent temperature; cloud base (LCL); barometric stress; WMO tendency; sea-level & station pressure; `forecast_confidence`; `model_divergence`; and alerts for rapid pressure drops, storms, frost, and fog
-- **Weighted Verification Ledger & Self-Calibration** — scores forecasts across `+6h`, `+12h`, `+24h`, and a 12-hour precipitation window, tuning 5 station parameters automatically (`zambretti_sager.reset_calibration` service included)
-- **Device Triggers & Bus Events** — automation triggers for forecast changes, horizon updates, and rapid pressure drops
+- **22 Sensors & 4 Alert Binary Sensors** — precipitation, snow, and fog probabilities; apparent temperature; cloud base (LCL); barometric stress; WMO tendency; PDAS geopotential sea-level pressure (12h mean temp) & station pressure; Buys Ballot cyclone bearing; `forecast_confidence`; `model_divergence`; and alerts for rapid pressure drops, storms, frost, and fog
+- **Scientific Verification Ledger & 6-Parameter Self-Calibration** — scores forecasts across `+6h`, `+12h`, `+24h`, and a 12-hour precipitation window with `rain_brier_skill_score`, `rain_roc_auc`, `storm_csi`/`storm_f1`, and `09:00` solar morning accuracy; tunes `adaptive_damping`, `wind_factor`, `seasonal_factor`, `precip_bias`, `precip_scale` (Brier loss), and `pressure_bias`
+- **Services, Device Triggers & Bus Events** — `reset_calibration`, `export_ledger` (JSON/CSV), and `get_synoptic_summary` (for Home Assistant Assist / LLMs)
 - **21 Locales** — full Home Assistant and Lovelace card localization
 
 ## Built-in Lovelace Card
@@ -31,7 +31,7 @@ Sibling entities are discovered automatically via the Home Assistant entity regi
 
 - Home Assistant `2024.1.0` or newer
 - Barometric pressure sensor (`hPa`, `mbar`, `Pa`, `kPa`, `mmHg`, `inHg`, `bar`, `psi`)
-- Optional: wind direction, wind speed, outdoor temperature, outdoor humidity, and rain/precipitation sensors
+- Optional: wind direction, wind speed, outdoor temperature, outdoor humidity, rain/precipitation, and cloud/illuminance sensors
 
 ## Setup
 

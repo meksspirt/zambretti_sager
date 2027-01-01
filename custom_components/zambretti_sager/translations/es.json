@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Umbral de caída rápida de presión",
           "storm_precip_threshold": "Umbral de precipitación de tormenta",
           "frost_temp_threshold": "Umbral de temperatura de helada",
-          "fog_humidity_threshold": "Umbral de humedad de niebla"
+          "fog_humidity_threshold": "Umbral de humedad de niebla",
+          "cloud_sensor": "Sensor de nubosidad / iluminancia (opcional)"
         },
         "data_description": {
           "pressure_sensor": "Seleccione su sensor de presión barométrica",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Caída de presión en 3 horas (hPa) que activa la alerta de descenso rápido",
           "storm_precip_threshold": "Probabilidad de precipitación (%) por encima de la cual se emite una alerta de tormenta",
           "frost_temp_threshold": "Temperatura (°C) igual o inferior a la cual se informa de riesgo de helada",
-          "fog_humidity_threshold": "Humedad relativa (%) requerida junto con el modelo de niebla para alertar de riesgo de niebla"
+          "fog_humidity_threshold": "Humedad relativa (%) requerida junto con el modelo de niebla para alertar de riesgo de niebla",
+          "cloud_sensor": "Opcional: cobertura nubosa (%) o sensor diurno de iluminancia/irradiancia para el estado del cielo Sager"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Umbral de caída rápida de presión",
           "storm_precip_threshold": "Umbral de precipitación de tormenta",
           "frost_temp_threshold": "Umbral de temperatura de helada",
-          "fog_humidity_threshold": "Umbral de humedad de niebla"
+          "fog_humidity_threshold": "Umbral de humedad de niebla",
+          "cloud_sensor": "Sensor de nubosidad / iluminancia (opcional)"
         },
         "data_description": {
           "pressure_sensor": "Seleccione su sensor de presión barométrica",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Caída de presión en 3 horas (hPa) que activa la alerta de descenso rápido",
           "storm_precip_threshold": "Probabilidad de precipitación (%) por encima de la cual se emite una alerta de tormenta",
           "frost_temp_threshold": "Temperatura (°C) igual o inferior a la cual se informa de riesgo de helada",
-          "fog_humidity_threshold": "Humedad relativa (%) requerida junto con el modelo de niebla para alertar de riesgo de niebla"
+          "fog_humidity_threshold": "Humedad relativa (%) requerida junto con el modelo de niebla para alertar de riesgo de niebla",
+          "cloud_sensor": "Opcional: cobertura nubosa (%) o sensor diurno de iluminancia/irradiancia para el estado del cielo Sager"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Umbral de caída rápida de presión",
           "storm_precip_threshold": "Umbral de precipitación de tormenta",
           "frost_temp_threshold": "Umbral de temperatura de helada",
-          "fog_humidity_threshold": "Umbral de humedad de niebla"
+          "fog_humidity_threshold": "Umbral de humedad de niebla",
+          "cloud_sensor": "Sensor de nubosidad / iluminancia (opcional)"
         },
         "data_description": {
           "pressure_sensor": "Seleccione su sensor de presión barométrica",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Caída de presión en 3 horas (hPa) que activa la alerta de descenso rápido",
           "storm_precip_threshold": "Probabilidad de precipitación (%) por encima de la cual se emite una alerta de tormenta",
           "frost_temp_threshold": "Temperatura (°C) igual o inferior a la cual se informa de riesgo de helada",
-          "fog_humidity_threshold": "Humedad relativa (%) requerida junto con el modelo de niebla para alertar de riesgo de niebla"
+          "fog_humidity_threshold": "Humedad relativa (%) requerida junto con el modelo de niebla para alertar de riesgo de niebla",
+          "cloud_sensor": "Opcional: cobertura nubosa (%) o sensor diurno de iluminancia/irradiancia para el estado del cielo Sager"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Entrada de configuración",
           "description": "Entrada opcional. Si se omite, restablece todas las estaciones."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Exportar registro de verificación",
+      "description": "Exporta los registros de verificación y metadatos de especificación en JSON o CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Entrada de configuración",
+          "description": "Entrada opcional para exportar. Si se omite, se exportan todas las estaciones."
+        },
+        "format": {
+          "name": "Formato",
+          "description": "Formato de salida: json o csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Obtener resumen sinóptico",
+      "description": "Devuelve un resumen JSON estructurado con trayectoria de presión 24h, evolución del viento y métricas.",
+      "fields": {
+        "entry_id": {
+          "name": "Entrada de configuración",
+          "description": "Entrada opcional a consultar. Si se omite, devuelve todas las estaciones."
         }
       }
     }

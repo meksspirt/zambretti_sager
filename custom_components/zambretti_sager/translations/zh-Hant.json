@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "氣壓驟降閾值",
           "storm_precip_threshold": "暴風雨降水機率閾值",
           "frost_temp_threshold": "霜凍溫度閾值",
-          "fog_humidity_threshold": "濃霧濕度閾值"
+          "fog_humidity_threshold": "濃霧濕度閾值",
+          "cloud_sensor": "雲量 / 光照感測器（選填）"
         },
         "data_description": {
           "pressure_sensor": "選擇您的大氣壓感測器",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "觸發氣壓驟降警報的 3 小時氣壓降幅（hPa）",
           "storm_precip_threshold": "觸發暴風雨警報的降水機率（%）閾值",
           "frost_temp_threshold": "達到或低於此溫度（°C）時回報霜凍風險",
-          "fog_humidity_threshold": "搭配濃霧模型觸發濃霧風險警報所需的相對濕度（%）"
+          "fog_humidity_threshold": "搭配濃霧模型觸發濃霧風險警報所需的相對濕度（%）",
+          "cloud_sensor": "選填：用於 Sager 天空狀態估計的雲量（%）或日間光照/輻照感測器"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "氣壓驟降閾值",
           "storm_precip_threshold": "暴風雨降水機率閾值",
           "frost_temp_threshold": "霜凍溫度閾值",
-          "fog_humidity_threshold": "濃霧濕度閾值"
+          "fog_humidity_threshold": "濃霧濕度閾值",
+          "cloud_sensor": "雲量 / 光照感測器（選填）"
         },
         "data_description": {
           "pressure_sensor": "選擇您的大氣壓感測器",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "觸發氣壓驟降警報的 3 小時氣壓降幅（hPa）",
           "storm_precip_threshold": "觸發暴風雨警報的降水機率（%）閾值",
           "frost_temp_threshold": "達到或低於此溫度（°C）時回報霜凍風險",
-          "fog_humidity_threshold": "搭配濃霧模型觸發濃霧風險警報所需的相對濕度（%）"
+          "fog_humidity_threshold": "搭配濃霧模型觸發濃霧風險警報所需的相對濕度（%）",
+          "cloud_sensor": "選填：用於 Sager 天空狀態估計的雲量（%）或日間光照/輻照感測器"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "氣壓驟降閾值",
           "storm_precip_threshold": "暴風雨降水機率閾值",
           "frost_temp_threshold": "霜凍溫度閾值",
-          "fog_humidity_threshold": "濃霧濕度閾值"
+          "fog_humidity_threshold": "濃霧濕度閾值",
+          "cloud_sensor": "雲量 / 光照感測器（選填）"
         },
         "data_description": {
           "pressure_sensor": "選擇您的大氣壓感測器",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "觸發氣壓驟降警報的 3 小時氣壓降幅（hPa）",
           "storm_precip_threshold": "觸發暴風雨警報的降水機率（%）閾值",
           "frost_temp_threshold": "達到或低於此溫度（°C）時回報霜凍風險",
-          "fog_humidity_threshold": "搭配濃霧模型觸發濃霧風險警報所需的相對濕度（%）"
+          "fog_humidity_threshold": "搭配濃霧模型觸發濃霧風險警報所需的相對濕度（%）",
+          "cloud_sensor": "選填：用於 Sager 天空狀態估計的雲量（%）或日間光照/輻照感測器"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "設定項目",
           "description": "選填設定項目。省略時將重設所有氣象站。"
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "匯出驗證記錄",
+      "description": "將儲存的驗證記錄與規範中繼資料匯出為 JSON 或 CSV。",
+      "fields": {
+        "entry_id": {
+          "name": "設定項目",
+          "description": "選填的匯出項目。省略時匯出所有站點。"
+        },
+        "format": {
+          "name": "格式",
+          "description": "輸出格式：json 或 csv。"
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "取得天氣形勢摘要",
+      "description": "回傳包含 24 小時氣壓軌跡、風向演變、氣旋方位與驗證指標的結構化 JSON。",
+      "fields": {
+        "entry_id": {
+          "name": "設定項目",
+          "description": "選填的查詢項目。省略時回傳所有站點。"
         }
       }
     }

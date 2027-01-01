@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "급격한 기압 하강 임계값",
           "storm_precip_threshold": "폭풍 강수 확률 임계값",
           "frost_temp_threshold": "서리 온도 임계값",
-          "fog_humidity_threshold": "안개 습도 임계값"
+          "fog_humidity_threshold": "안개 습도 임계값",
+          "cloud_sensor": "운량 / 조도 센서 (선택 사항)"
         },
         "data_description": {
           "pressure_sensor": "기압 센서를 선택하세요",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "급격한 기압 하강 알림을 발생시키는 3시간 기압 하강폭(hPa)",
           "storm_precip_threshold": "폭풍 경보가 발령되는 강수 확률(%) 기준",
           "frost_temp_threshold": "서리 위험을 보고하는 기준 온도(°C) 이하 값",
-          "fog_humidity_threshold": "안개 위험 경보를 위해 안개 모델과 함께 필요한 상대 습도(%)"
+          "fog_humidity_threshold": "안개 위험 경보를 위해 안개 모델과 함께 필요한 상대 습도(%)",
+          "cloud_sensor": "선택 사항: Sager 하늘 상태 추정을 위한 운량(%) 또는 주간 조도/일사량 센서"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "급격한 기압 하강 임계값",
           "storm_precip_threshold": "폭풍 강수 확률 임계값",
           "frost_temp_threshold": "서리 온도 임계값",
-          "fog_humidity_threshold": "안개 습도 임계값"
+          "fog_humidity_threshold": "안개 습도 임계값",
+          "cloud_sensor": "운량 / 조도 센서 (선택 사항)"
         },
         "data_description": {
           "pressure_sensor": "기압 센서를 선택하세요",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "급격한 기압 하강 알림을 발생시키는 3시간 기압 하강폭(hPa)",
           "storm_precip_threshold": "폭풍 경보가 발령되는 강수 확률(%) 기준",
           "frost_temp_threshold": "서리 위험을 보고하는 기준 온도(°C) 이하 값",
-          "fog_humidity_threshold": "안개 위험 경보를 위해 안개 모델과 함께 필요한 상대 습도(%)"
+          "fog_humidity_threshold": "안개 위험 경보를 위해 안개 모델과 함께 필요한 상대 습도(%)",
+          "cloud_sensor": "선택 사항: Sager 하늘 상태 추정을 위한 운량(%) 또는 주간 조도/일사량 센서"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "급격한 기압 하강 임계값",
           "storm_precip_threshold": "폭풍 강수 확률 임계값",
           "frost_temp_threshold": "서리 온도 임계값",
-          "fog_humidity_threshold": "안개 습도 임계값"
+          "fog_humidity_threshold": "안개 습도 임계값",
+          "cloud_sensor": "운량 / 조도 센서 (선택 사항)"
         },
         "data_description": {
           "pressure_sensor": "기압 센서를 선택하세요",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "급격한 기압 하강 알림을 발생시키는 3시간 기압 하강폭(hPa)",
           "storm_precip_threshold": "폭풍 경보가 발령되는 강수 확률(%) 기준",
           "frost_temp_threshold": "서리 위험을 보고하는 기준 온도(°C) 이하 값",
-          "fog_humidity_threshold": "안개 위험 경보를 위해 안개 모델과 함께 필요한 상대 습도(%)"
+          "fog_humidity_threshold": "안개 위험 경보를 위해 안개 모델과 함께 필요한 상대 습도(%)",
+          "cloud_sensor": "선택 사항: Sager 하늘 상태 추정을 위한 운량(%) 또는 주간 조도/일사량 센서"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "구성 항목",
           "description": "선택 항목. 생략하면 모든 관측소를 초기화합니다."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "검증 기록 내보내기",
+      "description": "저장된 검증 기록과 사양 메타데이터를 JSON 또는 CSV로 내보냅니다.",
+      "fields": {
+        "entry_id": {
+          "name": "구성 항목",
+          "description": "내보낼 항목 (생략 시 모든 관측소 내보내기)."
+        },
+        "format": {
+          "name": "형식",
+          "description": "출력 형식: json 또는 csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "종관 기상 요약 가져오기",
+      "description": "24시간 기압 추이, 풍향 변화, 저기압 방위 및 검증 지표를 포함한 JSON 요약을 반환합니다.",
+      "fields": {
+        "entry_id": {
+          "name": "구성 항목",
+          "description": "조회할 항목 (생략 시 모든 관측소 반환)."
         }
       }
     }

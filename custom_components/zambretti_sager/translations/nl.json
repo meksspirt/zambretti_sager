@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Drempel snelle luchtdrukdaling",
           "storm_precip_threshold": "Neerslagdrempel voor stormwaarschuwing",
           "frost_temp_threshold": "Temperatuurdrempel voor vorstrisico",
-          "fog_humidity_threshold": "Luchtvochtigheidsdrempel voor mistrisico"
+          "fog_humidity_threshold": "Luchtvochtigheidsdrempel voor mistrisico",
+          "cloud_sensor": "Bewolkings- / lichtsterktesensor (optioneel)"
         },
         "data_description": {
           "pressure_sensor": "Selecteer uw barometrische druksensor",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Drukdaling over 3 uur (hPa) die de waarschuwing voor snelle daling activeert",
           "storm_precip_threshold": "Neerslagkans (%) waarboven een stormwaarschuwing wordt gegeven",
           "frost_temp_threshold": "Temperatuur (°C) waarop of waaronder vorstrisico wordt gemeld",
-          "fog_humidity_threshold": "Relatieve luchtvochtigheid (%) vereist met het mistmodel voor een mistwaarschuwing"
+          "fog_humidity_threshold": "Relatieve luchtvochtigheid (%) vereist met het mistmodel voor een mistwaarschuwing",
+          "cloud_sensor": "Optioneel: bewolkingsgraad (%) of daglicht-/instralingssensor voor de Sager-luchtoestand"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Drempel snelle luchtdrukdaling",
           "storm_precip_threshold": "Neerslagdrempel voor stormwaarschuwing",
           "frost_temp_threshold": "Temperatuurdrempel voor vorstrisico",
-          "fog_humidity_threshold": "Luchtvochtigheidsdrempel voor mistrisico"
+          "fog_humidity_threshold": "Luchtvochtigheidsdrempel voor mistrisico",
+          "cloud_sensor": "Bewolkings- / lichtsterktesensor (optioneel)"
         },
         "data_description": {
           "pressure_sensor": "Selecteer uw barometrische druksensor",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Drukdaling over 3 uur (hPa) die de waarschuwing voor snelle daling activeert",
           "storm_precip_threshold": "Neerslagkans (%) waarboven een stormwaarschuwing wordt gegeven",
           "frost_temp_threshold": "Temperatuur (°C) waarop of waaronder vorstrisico wordt gemeld",
-          "fog_humidity_threshold": "Relatieve luchtvochtigheid (%) vereist met het mistmodel voor een mistwaarschuwing"
+          "fog_humidity_threshold": "Relatieve luchtvochtigheid (%) vereist met het mistmodel voor een mistwaarschuwing",
+          "cloud_sensor": "Optioneel: bewolkingsgraad (%) of daglicht-/instralingssensor voor de Sager-luchtoestand"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Drempel snelle luchtdrukdaling",
           "storm_precip_threshold": "Neerslagdrempel voor stormwaarschuwing",
           "frost_temp_threshold": "Temperatuurdrempel voor vorstrisico",
-          "fog_humidity_threshold": "Luchtvochtigheidsdrempel voor mistrisico"
+          "fog_humidity_threshold": "Luchtvochtigheidsdrempel voor mistrisico",
+          "cloud_sensor": "Bewolkings- / lichtsterktesensor (optioneel)"
         },
         "data_description": {
           "pressure_sensor": "Selecteer uw barometrische druksensor",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Drukdaling over 3 uur (hPa) die de waarschuwing voor snelle daling activeert",
           "storm_precip_threshold": "Neerslagkans (%) waarboven een stormwaarschuwing wordt gegeven",
           "frost_temp_threshold": "Temperatuur (°C) waarop of waaronder vorstrisico wordt gemeld",
-          "fog_humidity_threshold": "Relatieve luchtvochtigheid (%) vereist met het mistmodel voor een mistwaarschuwing"
+          "fog_humidity_threshold": "Relatieve luchtvochtigheid (%) vereist met het mistmodel voor een mistwaarschuwing",
+          "cloud_sensor": "Optioneel: bewolkingsgraad (%) of daglicht-/instralingssensor voor de Sager-luchtoestand"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Configuratie-item",
           "description": "Optioneel item. Reset alle stations indien leeg."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Verificatielogboek exporteren",
+      "description": "Exporteer opgeslagen verificatierecords en specificatiemetadata als JSON of CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Configuratie-item",
+          "description": "Optioneel item om te exporteren. Exporteert alle stations als dit wordt weggelaten."
+        },
+        "format": {
+          "name": "Formaat",
+          "description": "Uitvoerformaat: json of csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Synoptisch overzicht ophalen",
+      "description": "Geef een gestructureerd JSON-overzicht terug met 24u-drukverloop, winddraaiing en verificatiestatistieken.",
+      "fields": {
+        "entry_id": {
+          "name": "Configuratie-item",
+          "description": "Optioneel item om op te vragen. Geeft alle stations terug als dit wordt weggelaten."
         }
       }
     }

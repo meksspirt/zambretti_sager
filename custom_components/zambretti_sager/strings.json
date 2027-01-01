@@ -13,6 +13,7 @@
           "use_sea_level_correction": "Enable Sea Level Pressure Correction",
           "location": "Location",
           "rain_sensor": "Rain Sensor (optional)",
+          "cloud_sensor": "Cloud / Illuminance Sensor (optional)",
           "falling_rapid_threshold": "Rapid Pressure Drop Threshold",
           "storm_precip_threshold": "Storm Precipitation Threshold",
           "frost_temp_threshold": "Frost Temperature Threshold",
@@ -27,6 +28,7 @@
           "use_sea_level_correction": "Enable if using an absolute pressure sensor and located above sea level",
           "location": "Click on the map to select your weather station location for altitude calculation",
           "rain_sensor": "Optional: used by the forecast verification ledger and rain probability checks",
+          "cloud_sensor": "Optional: cloud coverage (%) or daytime illuminance/irradiance sensor for Sager sky state",
           "falling_rapid_threshold": "Pressure drop over 3 hours (hPa) that triggers the rapid-fall alert",
           "storm_precip_threshold": "Precipitation probability (%) above which a storm warning is raised",
           "frost_temp_threshold": "Temperature (°C) at or below which frost risk is reported",
@@ -45,6 +47,7 @@
           "use_sea_level_correction": "Enable Sea Level Pressure Correction",
           "location": "Location",
           "rain_sensor": "Rain Sensor (optional)",
+          "cloud_sensor": "Cloud / Illuminance Sensor (optional)",
           "falling_rapid_threshold": "Rapid Pressure Drop Threshold",
           "storm_precip_threshold": "Storm Precipitation Threshold",
           "frost_temp_threshold": "Frost Temperature Threshold",
@@ -59,6 +62,7 @@
           "use_sea_level_correction": "Enable if using an absolute pressure sensor and located above sea level",
           "location": "Click on the map to select your weather station location for altitude calculation",
           "rain_sensor": "Optional: used by the forecast verification ledger and rain probability checks",
+          "cloud_sensor": "Optional: cloud coverage (%) or daytime illuminance/irradiance sensor for Sager sky state",
           "falling_rapid_threshold": "Pressure drop over 3 hours (hPa) that triggers the rapid-fall alert",
           "storm_precip_threshold": "Precipitation probability (%) above which a storm warning is raised",
           "frost_temp_threshold": "Temperature (°C) at or below which frost risk is reported",
@@ -89,6 +93,7 @@
           "use_sea_level_correction": "Enable Sea Level Pressure Correction",
           "location": "Location",
           "rain_sensor": "Rain Sensor (optional)",
+          "cloud_sensor": "Cloud / Illuminance Sensor (optional)",
           "falling_rapid_threshold": "Rapid Pressure Drop Threshold",
           "storm_precip_threshold": "Storm Precipitation Threshold",
           "frost_temp_threshold": "Frost Temperature Threshold",
@@ -103,6 +108,7 @@
           "use_sea_level_correction": "Enable if using an absolute pressure sensor and located above sea level",
           "location": "Click on the map to select your weather station location for altitude calculation",
           "rain_sensor": "Optional: used by the forecast verification ledger and rain probability checks",
+          "cloud_sensor": "Optional: cloud coverage (%) or daytime illuminance/irradiance sensor for Sager sky state",
           "falling_rapid_threshold": "Pressure drop over 3 hours (hPa) that triggers the rapid-fall alert",
           "storm_precip_threshold": "Precipitation probability (%) above which a storm warning is raised",
           "frost_temp_threshold": "Temperature (°C) at or below which frost risk is reported",
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Config entry",
           "description": "Optional config entry to reset. Resets all Zambretti & Sager entries when omitted."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Export verification ledger",
+      "description": "Export stored verification records and specification metadata as JSON or CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry",
+          "description": "Optional config entry to export. Exports all Zambretti & Sager entries when omitted."
+        },
+        "format": {
+          "name": "Format",
+          "description": "Output format: json or csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Get synoptic summary",
+      "description": "Return a structured synoptic JSON snapshot with 24h pressure trajectory, wind evolution, cyclone bearing, and verification metrics.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry",
+          "description": "Optional config entry to query. Returns all Zambretti & Sager entries when omitted."
         }
       }
     }

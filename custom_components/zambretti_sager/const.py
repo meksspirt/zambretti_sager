@@ -24,7 +24,7 @@ from .algorithms import (
 
 DOMAIN: Final[str] = "zambretti_sager"
 
-VERSION: Final[str] = "2.5.2"
+VERSION: Final[str] = "2.6.0"
 
 # Frontend (Lovelace card)
 URL_BASE: Final[str] = "/zambretti_sager_card"
@@ -49,6 +49,7 @@ CONF_LOCATION: Final[str] = "location"
 CONF_USE_SEA_LEVEL: Final[str] = "use_sea_level_correction"
 CONF_ELEVATION: Final[str] = "elevation"
 CONF_RAIN_SENSOR: Final[str] = "rain_sensor"
+CONF_CLOUD_SENSOR: Final[str] = "cloud_sensor"
 
 # Alert / calibration thresholds (configurable via the options flow)
 CONF_FALLING_RAPID_THRESHOLD: Final[str] = "falling_rapid_threshold"
@@ -78,6 +79,7 @@ SEA_LEVEL_SENSOR_HINTS: Final[tuple[str, ...]] = (
 )
 
 __all__ = [
+    "CONF_CLOUD_SENSOR",
     "CONF_ELEVATION",
     "CONF_FALLING_RAPID_THRESHOLD",
     "CONF_FOG_HUMIDITY_THRESHOLD",

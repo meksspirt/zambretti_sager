@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import csv
 from dataclasses import asdict, dataclass, fields
 import datetime
+import io
 import logging
 import math
 from typing import Any
@@ -46,9 +48,13 @@ SEASONAL_FACTOR_MIN = 0.25
 SEASONAL_FACTOR_MAX = 1.75
 SEASONAL_FACTOR_STEP = 0.05
 PRECIP_BIAS_DEFAULT = 0.0
-PRECIP_BIAS_MIN = -15.0
-PRECIP_BIAS_MAX = 15.0
+PRECIP_BIAS_MIN = -25.0
+PRECIP_BIAS_MAX = 25.0
 PRECIP_BIAS_STEP = 2.0
+PRECIP_SCALE_DEFAULT = 1.0
+PRECIP_SCALE_MIN = 0.55
+PRECIP_SCALE_MAX = 1.25
+PRECIP_SCALE_STEP = 0.03
 PRESSURE_BIAS_DEFAULT = 0.0
 PRESSURE_BIAS_MIN = -2.0
 PRESSURE_BIAS_MAX = 2.0
@@ -89,6 +95,9 @@ class LedgerRecord:
     p_12h_observed: float | None = None
     damping_used: float | None = None
     score: float | None = None
+    is_morning_solar: bool = False
+    precip_scale_used: float | None = None
+    precip_bias_used: float | None = None
 
 
 class ForecastLedger:
@@ -114,6 +123,7 @@ class ForecastLedger:
         self._wind_factor = WIND_FACTOR_DEFAULT
         self._seasonal_factor = SEASONAL_FACTOR_DEFAULT
         self._precip_bias = PRECIP_BIAS_DEFAULT
+        self._precip_scale = PRECIP_SCALE_DEFAULT
         self._pressure_bias = PRESSURE_BIAS_DEFAULT
         self._loaded = False
         self._dirty = False
@@ -176,6 +186,9 @@ class ForecastLedger:
         self._precip_bias = self._load_clamped(
             stored, "precip_bias", PRECIP_BIAS_DEFAULT, PRECIP_BIAS_MIN, PRECIP_BIAS_MAX, 1
         )
+        self._precip_scale = self._load_clamped(
+            stored, "precip_scale", PRECIP_SCALE_DEFAULT, PRECIP_SCALE_MIN, PRECIP_SCALE_MAX, 3
+        )
         self._pressure_bias = self._load_clamped(
             stored,
             "pressure_bias",
@@ -216,6 +229,7 @@ class ForecastLedger:
             "wind_factor": self._wind_factor,
             "seasonal_factor": self._seasonal_factor,
             "precip_bias": self._precip_bias,
+            "precip_scale": self._precip_scale,
             "pressure_bias": self._pressure_bias,
             "records": [asdict(record) for record in self._records],
         }
@@ -233,6 +247,7 @@ class ForecastLedger:
         self._wind_factor = WIND_FACTOR_DEFAULT
         self._seasonal_factor = SEASONAL_FACTOR_DEFAULT
         self._precip_bias = PRECIP_BIAS_DEFAULT
+        self._precip_scale = PRECIP_SCALE_DEFAULT
         self._pressure_bias = PRESSURE_BIAS_DEFAULT
         self._dirty = True
         await self.async_save()
@@ -246,6 +261,7 @@ class ForecastLedger:
         rain: bool | None = None,
         wind_adjustment_sign: int = 0,
         season_sign: int = 0,
+        is_morning_solar: bool = False,
     ) -> None:
         """Record the current forecast when the six-hour sampling window allows."""
         await self.async_load()
@@ -279,6 +295,9 @@ class ForecastLedger:
             predicted_p_12h=forecast.predicted_p_12h,
             zambretti_24h=forecast.zambretti_24h,
             damping_used=forecast.adaptive_damping,
+            is_morning_solar=is_morning_solar,
+            precip_scale_used=getattr(forecast, "precip_scale", PRECIP_SCALE_DEFAULT),
+            precip_bias_used=getattr(forecast, "precip_bias", PRECIP_BIAS_DEFAULT),
         )
         self._records.append(record)
         if len(self._records) > MAX_RECORDS:
@@ -517,6 +536,11 @@ class ForecastLedger:
         return self._precip_bias
 
     @property
+    def precip_scale(self) -> float:
+        """Return the calibrated precipitation probability scale factor."""
+        return self._precip_scale
+
+    @property
     def pressure_bias(self) -> float:
         """Return the calibrated 24-hour pressure offset (hPa)."""
         return self._pressure_bias
@@ -680,6 +704,125 @@ class ForecastLedger:
         ]
         return round(sum(scores) / len(scores), 3)
 
+    def _recent_rain_verified(self) -> list[LedgerRecord]:
+        """Return recent verified records that have both probability and rain truth."""
+        return [
+            record
+            for record in self._records
+            if record.verified
+            and record.rain_observed is not None
+            and record.precip_probability is not None
+        ][-MAX_ACCURACY_ENTRIES:]
+
+    @property
+    def rain_climatology_rate(self) -> float | None:
+        """Return empirical fraction (0.0-1.0) of recent verified windows with rain."""
+        verified = self._recent_rain_verified()
+        if not verified:
+            return None
+        positives = sum(1 for r in verified if r.rain_observed is True)
+        return round(positives / len(verified), 3)
+
+    @property
+    def rain_brier_skill_score(self) -> float | None:
+        """Return precipitation Brier Skill Score (1 - BS / BS_clim)."""
+        verified = self._recent_rain_verified()
+        if not verified:
+            return None
+        bs = sum(
+            ((r.precip_probability / 100.0) - (1.0 if r.rain_observed else 0.0)) ** 2  # type: ignore[operator]
+            for r in verified
+        ) / len(verified)
+        p_bar = sum(1.0 if r.rain_observed else 0.0 for r in verified) / len(verified)
+        bs_clim = p_bar * (1.0 - p_bar)
+        if bs_clim <= 1e-6:
+            return None
+        return round(1.0 - bs / bs_clim, 3)
+
+    @property
+    def rain_roc_auc(self) -> float | None:
+        """Return exact Mann-Whitney U ROC AUC for rain probability forecasts."""
+        verified = self._recent_rain_verified()
+        pos = [r.precip_probability for r in verified if r.rain_observed is True]
+        neg = [r.precip_probability for r in verified if r.rain_observed is False]
+        if not pos or not neg:
+            return None
+        wins = 0.0
+        for p_val in pos:
+            for n_val in neg:
+                if p_val > n_val:  # type: ignore[operator]
+                    wins += 1.0
+                elif p_val == n_val:
+                    wins += 0.5
+        return round(wins / (len(pos) * len(neg)), 3)
+
+    def _storm_counts(self) -> tuple[int, int, int]:
+        """Return (tp, fp, fn) for storm predictions against observed precipitation."""
+        verified = [
+            record
+            for record in self._records
+            if record.verified and record.rain_observed is not None
+        ][-MAX_ACCURACY_ENTRIES:]
+        tp = fp = fn = 0
+        for r in verified:
+            sev = zambretti_severity(r.consensus_state or r.zambretti_state) or 0
+            pred_storm = (r.precip_probability is not None and r.precip_probability >= 75) or (
+                sev >= 4
+            )
+            actual_wet = r.rain_observed is True
+            if pred_storm and actual_wet:
+                tp += 1
+            elif pred_storm and not actual_wet:
+                fp += 1
+            elif not pred_storm and actual_wet:
+                fn += 1
+        return tp, fp, fn
+
+    @property
+    def storm_csi(self) -> float | None:
+        """Return Critical Success Index (Threat Score) for storm events."""
+        tp, fp, fn = self._storm_counts()
+        denom = tp + fp + fn
+        if denom == 0:
+            return None
+        return round(tp / denom, 3)
+
+    @property
+    def storm_f1(self) -> float | None:
+        """Return F1 score for storm events."""
+        tp, fp, fn = self._storm_counts()
+        denom = 2 * tp + fp + fn
+        if denom == 0:
+            return None
+        return round((2 * tp) / denom, 3)
+
+    def _accuracy_for_subset(self, morning: bool) -> int | None:
+        """Return weighted accuracy (0-100%) split by morning solar window."""
+        verified = [
+            record
+            for record in self._records
+            if record.verified
+            and bool(record.is_morning_solar) == morning
+            and (record.score is not None or record.hit is not None)
+        ][-MAX_ACCURACY_ENTRIES:]
+        if not verified:
+            return None
+        scores = [
+            record.score if record.score is not None else (1.0 if record.hit else 0.0)
+            for record in verified
+        ]
+        return int(round(sum(scores) / len(scores) * 100))
+
+    @property
+    def morning_accuracy(self) -> int | None:
+        """Return weighted accuracy (0-100%) for ~09:00 local solar forecasts."""
+        return self._accuracy_for_subset(morning=True)
+
+    @property
+    def non_morning_accuracy(self) -> int | None:
+        """Return weighted accuracy (0-100%) for forecasts outside the morning window."""
+        return self._accuracy_for_subset(morning=False)
+
     @property
     def accuracy(self) -> int | None:
         """Return the weighted accuracy (0-100%) over recent verified forecasts."""
@@ -722,6 +865,7 @@ class ForecastLedger:
             "wind_factor": self.wind_factor,
             "seasonal_factor": self.seasonal_factor,
             "precip_bias": self.precip_bias,
+            "precip_scale": self.precip_scale,
             "pressure_bias": self.pressure_bias,
             "station_baseline": self.station_baseline,
             "mae_6h": self.mae_6h,
@@ -730,6 +874,44 @@ class ForecastLedger:
             "skill_score_24h": self.skill_score_24h,
             "rain_accuracy": self.rain_accuracy,
             "rain_brier_score": self.rain_brier_score,
+            "rain_climatology_rate": self.rain_climatology_rate,
+            "rain_brier_skill_score": self.rain_brier_skill_score,
+            "rain_roc_auc": self.rain_roc_auc,
+            "storm_csi": self.storm_csi,
+            "storm_f1": self.storm_f1,
+            "morning_accuracy": self.morning_accuracy,
+            "non_morning_accuracy": self.non_morning_accuracy,
+        }
+
+    def export_data(
+        self,
+        export_format: str = "json",
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Export verification ledger records and specification metadata as JSON or CSV."""
+        meta = metadata or {}
+        summary = self.summary()
+        rows = [asdict(record) for record in self._records]
+        if export_format == "csv":
+            buf = io.StringIO()
+            for key, value in meta.items():
+                buf.write(f"# {key}: {value}\n")
+            fieldnames = [field.name for field in fields(LedgerRecord)]
+            writer = csv.DictWriter(buf, fieldnames=fieldnames)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow(row)
+            return {
+                "format": "csv",
+                "metadata": meta,
+                "summary": summary,
+                "csv_content": buf.getvalue(),
+            }
+        return {
+            "format": "json",
+            "metadata": meta,
+            "summary": summary,
+            "records": rows,
         }
 
     # ── Internals ────────────────────────────────────────────────────────
@@ -804,6 +986,39 @@ class ForecastLedger:
         if total_weight <= 0.0:
             return float("inf")
         return math.sqrt(weighted_sq_err / total_weight)
+
+    @staticmethod
+    def _brier_loss(
+        records: list[LedgerRecord],
+        candidate_scale: float,
+        candidate_bias: float,
+    ) -> float:
+        """Compute mean Brier loss over verified rain records for candidate scale & bias."""
+        total = 0.0
+        count = 0
+        for record in records:
+            if (
+                not record.verified
+                or record.rain_observed is None
+                or record.precip_probability is None
+            ):
+                continue
+            old_scale = record.precip_scale_used or PRECIP_SCALE_DEFAULT
+            old_bias = record.precip_bias_used or PRECIP_BIAS_DEFAULT
+            p_raw = 50.0 + ((record.precip_probability - old_bias) - 50.0) / old_scale
+            p_cand = (
+                max(
+                    0.0,
+                    min(100.0, 50.0 + (p_raw - 50.0) * candidate_scale + candidate_bias),
+                )
+                / 100.0
+            )
+            y = 1.0 if record.rain_observed else 0.0
+            total += (p_cand - y) ** 2
+            count += 1
+        if count == 0:
+            return float("inf")
+        return total / count
 
     def _update_calibration(self, record: LedgerRecord, actual_pressure: float) -> None:
         """Update damping, wind/seasonal multipliers, and rain bias from verified outcomes."""
@@ -898,7 +1113,7 @@ class ForecastLedger:
                 SEASONAL_FACTOR_MAX,
             )
 
-        # 4. Precipitation probability bias
+        # 4. Precipitation probability bias & online Platt-style scale (Brier loss)
         if (
             record.rain_observed is not None
             and record.precip_probability is not None
@@ -912,6 +1127,23 @@ class ForecastLedger:
                 self._precip_bias = _clamp(
                     self._precip_bias - PRECIP_BIAS_STEP, PRECIP_BIAS_MIN, PRECIP_BIAS_MAX, 1
                 )
+
+            rain_records = self._recent_rain_verified()
+            curr_scale = self._precip_scale
+            curr_brier = self._brier_loss(rain_records, curr_scale, self._precip_bias)
+            best_scale = curr_scale
+            best_brier = curr_brier
+            for cand_scale in (
+                _clamp(curr_scale + PRECIP_SCALE_STEP, PRECIP_SCALE_MIN, PRECIP_SCALE_MAX, 3),
+                _clamp(curr_scale - PRECIP_SCALE_STEP, PRECIP_SCALE_MIN, PRECIP_SCALE_MAX, 3),
+            ):
+                if cand_scale == curr_scale:
+                    continue
+                cand_brier = self._brier_loss(rain_records, cand_scale, self._precip_bias)
+                if cand_brier + 1e-4 < best_brier:
+                    best_brier = cand_brier
+                    best_scale = cand_scale
+            self._precip_scale = best_scale
 
         # 5. Systematic 24h pressure bias (slow adaptation with gentle mean reversion)
         if self.calibration_samples >= CALIBRATION_MIN_SAMPLES and pressure_diff is not None:

@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Limiar de queda rápida de pressão",
           "storm_precip_threshold": "Limiar de precipitação para tempestade",
           "frost_temp_threshold": "Limiar de temperatura para geada",
-          "fog_humidity_threshold": "Limiar de humidade para nevoeiro"
+          "fog_humidity_threshold": "Limiar de humidade para nevoeiro",
+          "cloud_sensor": "Sensor de nebulosidade / iluminância (opcional)"
         },
         "data_description": {
           "pressure_sensor": "Selecione o seu sensor de pressão barométrica",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Queda de pressão em 3 horas (hPa) que aciona o alerta de descida rápida",
           "storm_precip_threshold": "Probabilidade de precipitação (%) acima da qual é emitido um aviso de tempestade",
           "frost_temp_threshold": "Temperatura (°C) igual ou inferior à qual é comunicado risco de geada",
-          "fog_humidity_threshold": "Humidade relativa (%) necessária com o modelo de nevoeiro para o alerta de risco de nevoeiro"
+          "fog_humidity_threshold": "Humidade relativa (%) necessária com o modelo de nevoeiro para o alerta de risco de nevoeiro",
+          "cloud_sensor": "Opcional: cobertura de nuvens (%) ou sensor diurno de iluminância/irradiância para o estado do céu Sager"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Limiar de queda rápida de pressão",
           "storm_precip_threshold": "Limiar de precipitação para tempestade",
           "frost_temp_threshold": "Limiar de temperatura para geada",
-          "fog_humidity_threshold": "Limiar de humidade para nevoeiro"
+          "fog_humidity_threshold": "Limiar de humidade para nevoeiro",
+          "cloud_sensor": "Sensor de nebulosidade / iluminância (opcional)"
         },
         "data_description": {
           "pressure_sensor": "Selecione o seu sensor de pressão barométrica",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Queda de pressão em 3 horas (hPa) que aciona o alerta de descida rápida",
           "storm_precip_threshold": "Probabilidade de precipitação (%) acima da qual é emitido um aviso de tempestade",
           "frost_temp_threshold": "Temperatura (°C) igual ou inferior à qual é comunicado risco de geada",
-          "fog_humidity_threshold": "Humidade relativa (%) necessária com o modelo de nevoeiro para o alerta de risco de nevoeiro"
+          "fog_humidity_threshold": "Humidade relativa (%) necessária com o modelo de nevoeiro para o alerta de risco de nevoeiro",
+          "cloud_sensor": "Opcional: cobertura de nuvens (%) ou sensor diurno de iluminância/irradiância para o estado do céu Sager"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Limiar de queda rápida de pressão",
           "storm_precip_threshold": "Limiar de precipitação para tempestade",
           "frost_temp_threshold": "Limiar de temperatura para geada",
-          "fog_humidity_threshold": "Limiar de humidade para nevoeiro"
+          "fog_humidity_threshold": "Limiar de humidade para nevoeiro",
+          "cloud_sensor": "Sensor de nebulosidade / iluminância (opcional)"
         },
         "data_description": {
           "pressure_sensor": "Selecione o seu sensor de pressão barométrica",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Queda de pressão em 3 horas (hPa) que aciona o alerta de descida rápida",
           "storm_precip_threshold": "Probabilidade de precipitação (%) acima da qual é emitido um aviso de tempestade",
           "frost_temp_threshold": "Temperatura (°C) igual ou inferior à qual é comunicado risco de geada",
-          "fog_humidity_threshold": "Humidade relativa (%) necessária com o modelo de nevoeiro para o alerta de risco de nevoeiro"
+          "fog_humidity_threshold": "Humidade relativa (%) necessária com o modelo de nevoeiro para o alerta de risco de nevoeiro",
+          "cloud_sensor": "Opcional: cobertura de nuvens (%) ou sensor diurno de iluminância/irradiância para o estado do céu Sager"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Entrada de configuração",
           "description": "Entrada opcional. Se omitida, repõe todas as estações."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Exportar registo de verificação",
+      "description": "Exporta os registos de verificação e metadados da especificação em JSON ou CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Entrada de configuração",
+          "description": "Entrada opcional a exportar. Se omitida, exporta todas as estações."
+        },
+        "format": {
+          "name": "Formato",
+          "description": "Formato de saída: json ou csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Obter resumo sinótico",
+      "description": "Devolve um resumo JSON estruturado com trajetória de pressão 24h, evolução do vento e métricas.",
+      "fields": {
+        "entry_id": {
+          "name": "Entrada de configuração",
+          "description": "Entrada opcional a consultar. Se omitida, devolve todas as estações."
         }
       }
     }

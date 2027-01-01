@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "急激な気圧低下のしきい値",
           "storm_precip_threshold": "暴風雨警報の降水確率しきい値",
           "frost_temp_threshold": "霜注意の温度しきい値",
-          "fog_humidity_threshold": "霧注意の湿度しきい値"
+          "fog_humidity_threshold": "霧注意の湿度しきい値",
+          "cloud_sensor": "雲量 / 照度センサー（任意）"
         },
         "data_description": {
           "pressure_sensor": "気圧センサーを選択してください",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "急激な気圧低下アラートを発生させる3時間の気圧低下量（hPa）",
           "storm_precip_threshold": "暴風雨警報を出す降水確率（%）の上限しきい値",
           "frost_temp_threshold": "霜のリスクを報告する気温（°C）の上限",
-          "fog_humidity_threshold": "霧モデルと併用して霧リスク警報を出すために必要な相対湿度（%）"
+          "fog_humidity_threshold": "霧モデルと併用して霧リスク警報を出すために必要な相対湿度（%）",
+          "cloud_sensor": "任意：Sager の空の状態判定に用いる雲量（%）または昼間の照度・日射センサー"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "急激な気圧低下のしきい値",
           "storm_precip_threshold": "暴風雨警報の降水確率しきい値",
           "frost_temp_threshold": "霜注意の温度しきい値",
-          "fog_humidity_threshold": "霧注意の湿度しきい値"
+          "fog_humidity_threshold": "霧注意の湿度しきい値",
+          "cloud_sensor": "雲量 / 照度センサー（任意）"
         },
         "data_description": {
           "pressure_sensor": "気圧センサーを選択してください",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "急激な気圧低下アラートを発生させる3時間の気圧低下量（hPa）",
           "storm_precip_threshold": "暴風雨警報を出す降水確率（%）の上限しきい値",
           "frost_temp_threshold": "霜のリスクを報告する気温（°C）の上限",
-          "fog_humidity_threshold": "霧モデルと併用して霧リスク警報を出すために必要な相対湿度（%）"
+          "fog_humidity_threshold": "霧モデルと併用して霧リスク警報を出すために必要な相対湿度（%）",
+          "cloud_sensor": "任意：Sager の空の状態判定に用いる雲量（%）または昼間の照度・日射センサー"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "急激な気圧低下のしきい値",
           "storm_precip_threshold": "暴風雨警報の降水確率しきい値",
           "frost_temp_threshold": "霜注意の温度しきい値",
-          "fog_humidity_threshold": "霧注意の湿度しきい値"
+          "fog_humidity_threshold": "霧注意の湿度しきい値",
+          "cloud_sensor": "雲量 / 照度センサー（任意）"
         },
         "data_description": {
           "pressure_sensor": "気圧センサーを選択してください",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "急激な気圧低下アラートを発生させる3時間の気圧低下量（hPa）",
           "storm_precip_threshold": "暴風雨警報を出す降水確率（%）の上限しきい値",
           "frost_temp_threshold": "霜のリスクを報告する気温（°C）の上限",
-          "fog_humidity_threshold": "霧モデルと併用して霧リスク警報を出すために必要な相対湿度（%）"
+          "fog_humidity_threshold": "霧モデルと併用して霧リスク警報を出すために必要な相対湿度（%）",
+          "cloud_sensor": "任意：Sager の空の状態判定に用いる雲量（%）または昼間の照度・日射センサー"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "設定エントリ",
           "description": "任意のエントリ。省略するとすべての気象ステーションをリセットします。"
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "検証ログをエクスポート",
+      "description": "保存済みの検証レコードと仕様メタデータを JSON または CSV で出力します。",
+      "fields": {
+        "entry_id": {
+          "name": "設定エントリ",
+          "description": "出力対象のエントリ（省略時はすべての観測局を出力）。"
+        },
+        "format": {
+          "name": "形式",
+          "description": "出力形式：json または csv。"
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "総観気象サマリーを取得",
+      "description": "24時間気圧推移・風向変化・低気圧方位・検証指標を含む構造化 JSON を返します。",
+      "fields": {
+        "entry_id": {
+          "name": "設定エントリ",
+          "description": "照会対象のエントリ（省略時はすべての観測局を返します）。"
         }
       }
     }

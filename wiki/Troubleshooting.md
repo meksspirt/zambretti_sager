@@ -48,7 +48,7 @@ These entities depend on optional weather sensors configured in **Configure**:
 
 1. Confirm the integration is loaded in **Settings → Devices & Services**.
 2. Hard-refresh the browser (`Ctrl+Shift+R`) or clear the mobile Companion App webview cache.
-3. In **Storage mode**, verify `/zambretti_sager_card/zambretti-weather-card.js?v=2.5.1` appears under **Settings → Dashboards → Resources**.
+3. In **Storage mode**, verify `/zambretti_sager_card/zambretti-weather-card.js?v=2.6.0` appears under **Settings → Dashboards → Resources**.
 4. In **YAML mode**, add the resource manually to `ui-lovelace.yaml`:
    ```yaml
    resources:
@@ -91,7 +91,7 @@ Restart Home Assistant (or call `logger.set_level`) and check **Settings → Sys
 ## Report an issue
 
 If the problem persists, [open an Issue](https://github.com/meksspirt/zambretti_sager/issues) and include:
-- Integration version (currently `2.5.1`)
+- Integration version (currently `2.6.0`)
 - Home Assistant Core version
 - Downloaded diagnostics JSON (secrets/coordinates are already redacted)
 - Relevant debug log output

@@ -6,6 +6,7 @@ from collections.abc import Callable
 import contextlib
 import datetime
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfSpeed, UnitOfTemperature
@@ -16,11 +17,14 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import SpeedConverter, TemperatureConverter
 
 from .algorithms import (
+    WMO_TENDENCY_DESCRIPTIONS,
+    classify_zambretti_trend,
     get_season_sign,
     get_wind_adjustment_sign,
     linear_pressure_trend,
 )
 from .const import (
+    CONF_CLOUD_SENSOR,
     CONF_ELEVATION,
     CONF_FALLING_RAPID_THRESHOLD,
     CONF_FOG_HUMIDITY_THRESHOLD,
@@ -44,13 +48,18 @@ from .const import (
     EVENT_HORIZON_CHANGED,
     EVENT_PRESSURE_DROP,
     SEA_LEVEL_SENSOR_HINTS,
+    VERSION,
 )
 from .elevation import async_resolve_elevation
 from .forecast_engine import ForecastData, ForecastEngine, WeatherObservations
 from .history import (
     PressureHistoryBuffer,
+    TemperatureHistoryBuffer,
+    WindHistoryBuffer,
     async_get_history_pressures_batch_from_recorder,
     async_warm_history_buffer,
+    async_warm_temperature_buffer,
+    async_warm_wind_buffer,
 )
 from .ledger import ForecastLedger
 from .pressure_util import (
@@ -108,15 +117,20 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         self._last_pressure_id: str | None = None
         self._last_watcher_refresh: datetime.datetime | None = None
 
-        # In-memory rolling history buffer (plus raw hPa buffer for temperature-consistent MSLP)
+        # In-memory rolling history buffers (raw hPa, MSLP hPa, wind direction, 12h temperature)
         self._history_buffer = PressureHistoryBuffer()
         self._raw_history_buffer = PressureHistoryBuffer()
+        self._wind_history_buffer = WindHistoryBuffer()
+        self._temp_history_buffer = TemperatureHistoryBuffer()
         self._history_warmed = False
+        self._wind_history_warmed = False
+        self._temp_history_warmed = False
         self._last_history_fallback: datetime.datetime | None = None
         self._last_rain_total: float | None = None
         self._last_mslp_temp: float | None = None
         self._last_mslp_applied: bool = False
         self._pressure_unavailable_since: datetime.datetime | None = None
+        self._last_zambretti_trend: str | None = None
 
         # State tracking for clean, low-frequency logging
         self._last_logged_zambretti: str | None = None
@@ -155,25 +169,38 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             self._pressure_unavailable_since = None
 
         self.pressure_id = new_pressure_id
-        self.wind_id = (
+        new_wind_id = (
             entry.options.get(CONF_WIND_SENSOR)
             if CONF_WIND_SENSOR in entry.options
             else entry.data.get(CONF_WIND_SENSOR)
         )
+        if new_wind_id != getattr(self, "wind_id", None):
+            self._wind_history_buffer.clear()
+            self._wind_history_warmed = False
+        self.wind_id = new_wind_id
         self.wind_speed_id = (
             entry.options.get(CONF_WIND_SPEED_SENSOR)
             if CONF_WIND_SPEED_SENSOR in entry.options
             else entry.data.get(CONF_WIND_SPEED_SENSOR)
         )
-        self.temp_id = (
+        new_temp_id = (
             entry.options.get(CONF_TEMPERATURE_SENSOR)
             if CONF_TEMPERATURE_SENSOR in entry.options
             else entry.data.get(CONF_TEMPERATURE_SENSOR)
         )
+        if new_temp_id != getattr(self, "temp_id", None):
+            self._temp_history_buffer.clear()
+            self._temp_history_warmed = False
+        self.temp_id = new_temp_id
         self.humidity_id = (
             entry.options.get(CONF_HUMIDITY_SENSOR)
             if CONF_HUMIDITY_SENSOR in entry.options
             else entry.data.get(CONF_HUMIDITY_SENSOR)
+        )
+        self.cloud_id = (
+            entry.options.get(CONF_CLOUD_SENSOR)
+            if CONF_CLOUD_SENSOR in entry.options
+            else entry.data.get(CONF_CLOUD_SENSOR)
         )
         self.use_sea_level = (
             entry.options.get(CONF_USE_SEA_LEVEL)
@@ -315,19 +342,30 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             except TypeError:
                 raise UpdateFailed(f"Invalid pressure state for {self.pressure_id}") from err
 
-        # Precompute temperature and sea level classification once per update cycle
+        # Precompute temperature, 12h rolling mean temperature, and sea level classification
         temperature = self._get_temperature()
+        temperature_available = self._is_temperature_available()
         is_sea_level = self._is_likely_sea_level_sensor()
         needs_mslp = bool(self.use_sea_level and self.altitude is not None and not is_sea_level)
-
-        # Apply sea-level correction if enabled
-        p_now = self._correct_pressure(
-            p_now_raw, temperature=temperature, is_sea_level=is_sea_level
-        )
         now_dt = dt_util.utcnow()
 
+        if self.temp_id and not self._temp_history_warmed:
+            await async_warm_temperature_buffer(
+                self.hass,
+                self.temp_id,
+                self._temp_history_buffer,
+            )
+            self._temp_history_warmed = True
+        if temperature_available:
+            self._temp_history_buffer.append(now_dt, temperature)
+        mean_temp = self._temp_history_buffer.mean_temperature(now_dt)
+        mslp_temp = mean_temp if mean_temp is not None else temperature
+
+        # Apply sea-level correction if enabled (using 12h mean temperature for WMO/PDAS stability)
+        p_now = self._correct_pressure(p_now_raw, temperature=mslp_temp, is_sea_level=is_sea_level)
+
         corrector = self._create_pressure_corrector(
-            temperature=temperature, is_sea_level=is_sea_level
+            temperature=mslp_temp, is_sea_level=is_sea_level
         )
 
         # Warm history buffer on first run with a single recorder query (raw hPa)
@@ -347,7 +385,7 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             )
 
         # Append current raw reading and rebuild MSLP history only when required
-        # (initial fill, MSLP mode change, or temperature shift >= 0.5 °C).
+        # (initial fill, MSLP mode change, or 12h mean temperature shift >= 0.5 °C).
         self._raw_history_buffer.append(now_dt, p_now_raw)
         should_rebuild = (
             (len(self._history_buffer) == 0 and len(self._raw_history_buffer) > 0)
@@ -357,7 +395,7 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
                 and (
                     not self._last_mslp_applied
                     or self._last_mslp_temp is None
-                    or abs(temperature - self._last_mslp_temp) >= 0.5
+                    or abs(mslp_temp - self._last_mslp_temp) >= 0.5
                 )
             )
             or (len(self._raw_history_buffer) > 1 and not needs_mslp and self._last_mslp_applied)
@@ -366,7 +404,7 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             self._history_buffer.clear()
             for ts, raw_p in self._raw_history_buffer.entries:
                 self._history_buffer.append(ts, corrector(raw_p))
-            self._last_mslp_temp = temperature
+            self._last_mslp_temp = mslp_temp
             self._last_mslp_applied = needs_mslp
         else:
             self._history_buffer.append(now_dt, p_now)
@@ -376,9 +414,19 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         )
         wind = self._get_wind_direction()
         wind_speed = self._get_wind_speed()
+        if self.wind_id and not self._wind_history_warmed:
+            await async_warm_wind_buffer(
+                self.hass,
+                self.wind_id,
+                self._wind_history_buffer,
+            )
+            self._wind_history_warmed = True
+        if wind is not None:
+            self._wind_history_buffer.append(now_dt, wind)
+        wind_evolution = self._wind_history_buffer.classify_evolution(now_dt, wind_speed=wind_speed)
         humidity = self._get_humidity()
         is_night = self._is_nighttime()
-        temperature_available = self._is_temperature_available()
+        cloud_coverage = self._get_cloud_coverage(is_night=is_night)
         rain = self._get_rain()
         pressure_age_seconds = self._pressure_age_seconds(pressure_state, now_dt)
 
@@ -424,11 +472,14 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             raw_pressure=p_now_raw,
             wind_degrees=wind,
             wind_speed=wind_speed,
+            wind_evolution=wind_evolution,
             humidity=humidity,
+            cloud_coverage=cloud_coverage,
             temperature=temperature,
             temperature_available=temperature_available,
             altitude=self.altitude,
             latitude=self.latitude,
+            longitude=self.longitude,
             is_night=is_night,
             rain=rain,
             pressure_age_seconds=pressure_age_seconds,
@@ -436,15 +487,26 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             trend_r2=trend_r2,
             station_baseline=station_baseline,
             previous_confidence=previous_confidence,
+            previous_zambretti_trend=self._last_zambretti_trend,
             calibration_damping=self._ledger.damping,
             calibration_wind_factor=self._ledger.wind_factor,
             calibration_seasonal_factor=self._ledger.seasonal_factor,
             calibration_precip_bias=self._ledger.precip_bias,
+            calibration_precip_scale=self._ledger.precip_scale,
             calibration_pressure_bias=self._ledger.pressure_bias,
             timestamp=now_dt,
         )
 
         forecast_data = ForecastEngine.compute(observations)
+        delta_6h = round(p_now - p_6h, 2) if p_6h is not None else None
+        self._last_zambretti_trend = classify_zambretti_trend(
+            forecast_data.tide_adjusted_delta_3h
+            if forecast_data.tide_adjusted_delta_3h is not None
+            else (forecast_data.delta_3h or 0.0),
+            delta_6h=delta_6h,
+            trend_r2=trend_r2,
+            previous_trend=self._last_zambretti_trend,
+        )
 
         # Track rain and intermediate pressures across active forecast windows,
         # verify matured forecasts, then record this snapshot. Do not pass a
@@ -464,6 +526,7 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             rain=rain,
             wind_adjustment_sign=get_wind_adjustment_sign(wind, self.latitude),
             season_sign=get_season_sign(now_dt.month, self.latitude),
+            is_morning_solar=forecast_data.is_morning_solar,
         )
         forecast_data.forecast_accuracy = self._ledger.accuracy
         forecast_data.last_forecast_hit = self._ledger.last_hit
@@ -472,6 +535,7 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         forecast_data.wind_factor = self._ledger.wind_factor
         forecast_data.seasonal_factor = self._ledger.seasonal_factor
         forecast_data.precip_bias = self._ledger.precip_bias
+        forecast_data.precip_scale = self._ledger.precip_scale
         forecast_data.pressure_bias = self._ledger.pressure_bias
         forecast_data.mae_6h = self._ledger.mae_6h
         forecast_data.mae_12h = self._ledger.mae_12h
@@ -479,6 +543,13 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
         forecast_data.skill_score_24h = self._ledger.skill_score_24h
         forecast_data.rain_accuracy = self._ledger.rain_accuracy
         forecast_data.rain_brier_score = self._ledger.rain_brier_score
+        forecast_data.rain_climatology_rate = self._ledger.rain_climatology_rate
+        forecast_data.rain_brier_skill_score = self._ledger.rain_brier_skill_score
+        forecast_data.rain_roc_auc = self._ledger.rain_roc_auc
+        forecast_data.storm_csi = self._ledger.storm_csi
+        forecast_data.storm_f1 = self._ledger.storm_f1
+        forecast_data.morning_accuracy = self._ledger.morning_accuracy
+        forecast_data.non_morning_accuracy = self._ledger.non_morning_accuracy
 
         self._fire_events(forecast_data)
 
@@ -855,6 +926,158 @@ class ZambrettiSagerCoordinator(DataUpdateCoordinator[ForecastData]):
             return float(state.state)
         except (ValueError, TypeError):
             return None
+
+    def _get_cloud_coverage(self, is_night: bool = False) -> float | None:
+        """Return estimated cloud coverage (0-100%) from an optional cloud/illuminance sensor."""
+        cloud_id = getattr(self, "cloud_id", None)
+        if not cloud_id:
+            return None
+        state = self.hass.states.get(cloud_id)
+        if not state or state.state in _INVALID_STATES:
+            return None
+        try:
+            val = float(state.state)
+        except (ValueError, TypeError):
+            return None
+
+        unit = str(state.attributes.get("unit_of_measurement", "")).lower().strip()
+        if unit in ("lx", "lux"):
+            if is_night:
+                return None
+            if val >= 40000:
+                return 10.0
+            if val >= 15000:
+                return 35.0
+            if val >= 5000:
+                return 65.0
+            return 90.0
+        if unit in ("w/m²", "w/m2"):
+            if is_night:
+                return None
+            if val >= 500:
+                return 10.0
+            if val >= 250:
+                return 35.0
+            if val >= 100:
+                return 65.0
+            return 90.0
+        return max(0.0, min(100.0, val))
+
+    def build_export_metadata(self) -> dict[str, Any]:
+        """Return full methodological specification metadata for scientific ledger export."""
+        return {
+            "entry_id": getattr(self.entry, "entry_id", None),
+            "title": getattr(self.entry, "title", None),
+            "integration_version": VERSION,
+            "zambretti_formula_branch": "sas_esp_with_slow_front_and_storm_boost",
+            "mslp_reduction": "pdas_geopotential_12h_mean_temp",
+            "tide_compensation": "s2_semidiurnal_cos3_latitude",
+            "sager_mode": "offline_5_factor_with_wind_evolution_and_sky_proxy",
+            "use_sea_level": self.use_sea_level,
+            "altitude_m": self.altitude,
+            "latitude": self.latitude,
+            "longitude": self.longitude,
+            "sensors": {
+                "pressure": self.pressure_id,
+                "wind_direction": self.wind_id,
+                "wind_speed": self.wind_speed_id,
+                "temperature": self.temp_id,
+                "humidity": self.humidity_id,
+                "rain": getattr(self, "rain_id", None),
+                "cloud": getattr(self, "cloud_id", None),
+            },
+        }
+
+    def build_synoptic_summary(self) -> dict[str, Any]:
+        """Build a structured synoptic summary suitable for HA Assist / LLM tools."""
+        d = getattr(self, "data", None)
+        now_dt = d.last_updated if (d and d.last_updated) else dt_util.utcnow()
+        trajectory: list[dict[str, Any]] = []
+        for hours in (24, 21, 18, 15, 12, 9, 6, 3, 0):
+            ts = now_dt - datetime.timedelta(hours=hours)
+            p_val = self._history_buffer.get_pressure_at(ts)
+            if p_val is not None:
+                trajectory.append(
+                    {
+                        "hours_ago": hours,
+                        "timestamp": ts.isoformat(),
+                        "pressure_hpa": round(p_val, 1),
+                    }
+                )
+
+        if not d or not getattr(d, "available", False):
+            return {
+                "entry_id": getattr(self.entry, "entry_id", None),
+                "title": getattr(self.entry, "title", None),
+                "available": False,
+                "pressure_trajectory_24h": trajectory,
+            }
+
+        wmo_desc = (
+            WMO_TENDENCY_DESCRIPTIONS.get(d.wmo_tendency_code)
+            if d.wmo_tendency_code is not None
+            else None
+        )
+        return {
+            "entry_id": getattr(self.entry, "entry_id", None),
+            "title": getattr(self.entry, "title", None),
+            "available": True,
+            "timestamp": d.last_updated.isoformat() if d.last_updated else None,
+            "pressure": {
+                "sea_level_hpa": d.p_now,
+                "station_hpa": d.raw_pressure,
+                "delta_3h_hpa": d.delta_3h,
+                "tide_adjusted_delta_3h_hpa": d.tide_adjusted_delta_3h,
+                "change_24h_hpa": d.pressure_change_24h,
+                "trend_label": d.trend_label,
+                "trend_rate_3h": d.trend_rate_3h,
+                "trend_r2": d.trend_r2,
+                "wmo_tendency_code": d.wmo_tendency_code,
+                "wmo_tendency_description": wmo_desc,
+                "trajectory_24h": trajectory,
+            },
+            "wind": {
+                "direction": d.wind_direction,
+                "degrees": d.wind_degrees,
+                "speed_ms": d.wind_speed,
+                "evolution_6h": d.wind_evolution,
+                "cyclone_bearing_deg": d.cyclone_bearing,
+                "cyclone_direction": d.cyclone_direction,
+            },
+            "atmosphere": {
+                "temperature_c": d.temperature if d.temperature_available else None,
+                "apparent_temperature_c": d.apparent_temperature,
+                "humidity_pct": d.humidity,
+                "dew_point_c": d.dew_point,
+                "cloud_base_m": d.cloud_base,
+                "sky_state": d.sky_state,
+                "barometric_stress_pct": d.barometric_stress,
+                "rain": d.rain,
+                "is_night": d.is_night,
+            },
+            "forecasts": {
+                "zambretti": d.zambretti_state,
+                "sager": d.sager_state,
+                "sager_completeness": d.sager_completeness,
+                "consensus": d.consensus_state,
+                "model_divergence_pct": d.model_divergence,
+                "confidence_pct": d.confidence,
+                "precip_probability_pct": d.precip_probability,
+                "snow_probability_pct": d.snow_probability,
+                "fog_probability_pct": d.fog_probability,
+                "horizons": {
+                    "6h": {"state": d.zambretti_6h, "predicted_p_hpa": d.predicted_p_6h},
+                    "12h": {"state": d.zambretti_12h, "predicted_p_hpa": d.predicted_p_12h},
+                    "24h": {"state": d.zambretti_24h, "predicted_p_hpa": d.predicted_p_24h},
+                },
+            },
+            "applicability_warnings": list(d.applicability_warnings),
+            "verification": (
+                self._ledger.summary()
+                if hasattr(self, "_ledger") and hasattr(self._ledger, "summary")
+                else None
+            ),
+        }
 
     async def _fetch_history_pressures(
         self,

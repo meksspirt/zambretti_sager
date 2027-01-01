@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Seuil de chute rapide de pression",
           "storm_precip_threshold": "Seuil de précipitations pour tempête",
           "frost_temp_threshold": "Seuil de température pour gel",
-          "fog_humidity_threshold": "Seuil d'humidité pour brouillard"
+          "fog_humidity_threshold": "Seuil d'humidité pour brouillard",
+          "cloud_sensor": "Capteur de nébulosité / luminosité (optionnel)"
         },
         "data_description": {
           "pressure_sensor": "Sélectionnez votre capteur de pression barométrique",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Chute de pression sur 3 heures (hPa) déclenchant l'alerte de baisse rapide",
           "storm_precip_threshold": "Probabilité de précipitations (%) au-dessus de laquelle une alerte tempête est émise",
           "frost_temp_threshold": "Température (°C) à laquelle ou en dessous de laquelle un risque de gel est signalé",
-          "fog_humidity_threshold": "Humidité relative (%) requise avec le modèle de brouillard pour une alerte"
+          "fog_humidity_threshold": "Humidité relative (%) requise avec le modèle de brouillard pour une alerte",
+          "cloud_sensor": "Optionnel : nébulosité (%) ou capteur de luminosité/irradiance diurne pour l'état du ciel Sager"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Seuil de chute rapide de pression",
           "storm_precip_threshold": "Seuil de précipitations pour tempête",
           "frost_temp_threshold": "Seuil de température pour gel",
-          "fog_humidity_threshold": "Seuil d'humidité pour brouillard"
+          "fog_humidity_threshold": "Seuil d'humidité pour brouillard",
+          "cloud_sensor": "Capteur de nébulosité / luminosité (optionnel)"
         },
         "data_description": {
           "pressure_sensor": "Sélectionnez votre capteur de pression barométrique",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Chute de pression sur 3 heures (hPa) déclenchant l'alerte de baisse rapide",
           "storm_precip_threshold": "Probabilité de précipitations (%) au-dessus de laquelle une alerte tempête est émise",
           "frost_temp_threshold": "Température (°C) à laquelle ou en dessous de laquelle un risque de gel est signalé",
-          "fog_humidity_threshold": "Humidité relative (%) requise avec le modèle de brouillard pour une alerte"
+          "fog_humidity_threshold": "Humidité relative (%) requise avec le modèle de brouillard pour une alerte",
+          "cloud_sensor": "Optionnel : nébulosité (%) ou capteur de luminosité/irradiance diurne pour l'état du ciel Sager"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Seuil de chute rapide de pression",
           "storm_precip_threshold": "Seuil de précipitations pour tempête",
           "frost_temp_threshold": "Seuil de température pour gel",
-          "fog_humidity_threshold": "Seuil d'humidité pour brouillard"
+          "fog_humidity_threshold": "Seuil d'humidité pour brouillard",
+          "cloud_sensor": "Capteur de nébulosité / luminosité (optionnel)"
         },
         "data_description": {
           "pressure_sensor": "Sélectionnez votre capteur de pression barométrique",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Chute de pression sur 3 heures (hPa) déclenchant l'alerte de baisse rapide",
           "storm_precip_threshold": "Probabilité de précipitations (%) au-dessus de laquelle une alerte tempête est émise",
           "frost_temp_threshold": "Température (°C) à laquelle ou en dessous de laquelle un risque de gel est signalé",
-          "fog_humidity_threshold": "Humidité relative (%) requise avec le modèle de brouillard pour une alerte"
+          "fog_humidity_threshold": "Humidité relative (%) requise avec le modèle de brouillard pour une alerte",
+          "cloud_sensor": "Optionnel : nébulosité (%) ou capteur de luminosité/irradiance diurne pour l'état du ciel Sager"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Entrée de configuration",
           "description": "Entrée optionnelle. Réinitialise toutes les stations si omis."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Exporter le journal de vérification",
+      "description": "Exporte les enregistrements de vérification et les métadonnées au format JSON ou CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Entrée de configuration",
+          "description": "Entrée optionnelle à exporter. Exporte toutes les stations si omise."
+        },
+        "format": {
+          "name": "Format",
+          "description": "Format de sortie : json ou csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Obtenir le résumé synoptique",
+      "description": "Renvoie un résumé JSON structuré avec la trajectoire de pression 24h, l'évolution du vent et les métriques.",
+      "fields": {
+        "entry_id": {
+          "name": "Entrée de configuration",
+          "description": "Entrée optionnelle à interroger. Renvoie toutes les stations si omise."
         }
       }
     }

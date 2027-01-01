@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Práh rychlého poklesu tlaku",
           "storm_precip_threshold": "Práh srážek pro varování před bouřkou",
           "frost_temp_threshold": "Teplotní práh pro mráz",
-          "fog_humidity_threshold": "Práh vlhkosti pro mlhu"
+          "fog_humidity_threshold": "Práh vlhkosti pro mlhu",
+          "cloud_sensor": "Senzor oblačnosti / osvětlení (volitelný)"
         },
         "data_description": {
           "pressure_sensor": "Vyberte barometrický senzor tlaku",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Pokles tlaku za 3 hodiny (hPa), který spustí upozornění na rychlý pokles",
           "storm_precip_threshold": "Pravděpodobnost srážek (%), nad kterou se zobrazí varování před bouřkou",
           "frost_temp_threshold": "Teplota (°C), při které nebo pod kterou je hlášeno riziko mrazu",
-          "fog_humidity_threshold": "Relativní vlhkost (%) vyžadovaná spolu s modelem mlhy pro upozornění na mlhu"
+          "fog_humidity_threshold": "Relativní vlhkost (%) vyžadovaná spolu s modelem mlhy pro upozornění na mlhu",
+          "cloud_sensor": "Volitelný: oblačnost (%) nebo denní senzor osvětlení/záření pro stav oblohy Sager"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Práh rychlého poklesu tlaku",
           "storm_precip_threshold": "Práh srážek pro varování před bouřkou",
           "frost_temp_threshold": "Teplotní práh pro mráz",
-          "fog_humidity_threshold": "Práh vlhkosti pro mlhu"
+          "fog_humidity_threshold": "Práh vlhkosti pro mlhu",
+          "cloud_sensor": "Senzor oblačnosti / osvětlení (volitelný)"
         },
         "data_description": {
           "pressure_sensor": "Vyberte barometrický senzor tlaku",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Pokles tlaku za 3 hodiny (hPa), který spustí upozornění na rychlý pokles",
           "storm_precip_threshold": "Pravděpodobnost srážek (%), nad kterou se zobrazí varování před bouřkou",
           "frost_temp_threshold": "Teplota (°C), při které nebo pod kterou je hlášeno riziko mrazu",
-          "fog_humidity_threshold": "Relativní vlhkost (%) vyžadovaná spolu s modelem mlhy pro upozornění na mlhu"
+          "fog_humidity_threshold": "Relativní vlhkost (%) vyžadovaná spolu s modelem mlhy pro upozornění na mlhu",
+          "cloud_sensor": "Volitelný: oblačnost (%) nebo denní senzor osvětlení/záření pro stav oblohy Sager"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Práh rychlého poklesu tlaku",
           "storm_precip_threshold": "Práh srážek pro varování před bouřkou",
           "frost_temp_threshold": "Teplotní práh pro mráz",
-          "fog_humidity_threshold": "Práh vlhkosti pro mlhu"
+          "fog_humidity_threshold": "Práh vlhkosti pro mlhu",
+          "cloud_sensor": "Senzor oblačnosti / osvětlení (volitelný)"
         },
         "data_description": {
           "pressure_sensor": "Vyberte barometrický senzor tlaku",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Pokles tlaku za 3 hodiny (hPa), který spustí upozornění na rychlý pokles",
           "storm_precip_threshold": "Pravděpodobnost srážek (%), nad kterou se zobrazí varování před bouřkou",
           "frost_temp_threshold": "Teplota (°C), při které nebo pod kterou je hlášeno riziko mrazu",
-          "fog_humidity_threshold": "Relativní vlhkost (%) vyžadovaná spolu s modelem mlhy pro upozornění na mlhu"
+          "fog_humidity_threshold": "Relativní vlhkost (%) vyžadovaná spolu s modelem mlhy pro upozornění na mlhu",
+          "cloud_sensor": "Volitelný: oblačnost (%) nebo denní senzor osvětlení/záření pro stav oblohy Sager"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Položka konfigurace",
           "description": "Volitelná položka. Pokud není zadána, resetuje všechny stanice."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Exportovat protokol ověření",
+      "description": "Exportuje uložené záznamy ověření a metadata specifikace jako JSON nebo CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Položka konfigurace",
+          "description": "Volitelná položka k exportu. Pokud je vynechána, exportují se všechny stanice."
+        },
+        "format": {
+          "name": "Formát",
+          "description": "Výstupní formát: json nebo csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Získat synoptický souhrn",
+      "description": "Vrátí strukturovaný JSON souhrn s 24h trajektorií tlaku, stáčením větru a metrikami přesnosti.",
+      "fields": {
+        "entry_id": {
+          "name": "Položka konfigurace",
+          "description": "Volitelná položka k dotazu. Pokud je vynechána, vrátí všechny stanice."
         }
       }
     }

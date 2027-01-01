@@ -186,3 +186,60 @@ async def test_async_setup_frontend_idempotency_and_reset_on_remove():
         # Re-adding an entry after full removal registers frontend again
         await _async_setup_frontend(mock_hass)
         assert mock_register.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_export_ledger_and_synoptic_summary_services():
+    """Test export_ledger and get_synoptic_summary response services."""
+    from custom_components.zambretti_sager import (
+        _async_export_ledger,
+        _async_get_synoptic_summary,
+    )
+
+    entry = MagicMock(entry_id="a", title="Station A")
+    entry.runtime_data = MagicMock()
+    entry.runtime_data._ledger.async_load = AsyncMock()
+    entry.runtime_data._ledger.export_data.return_value = {
+        "format": "json",
+        "metadata": {"entry_id": "a"},
+        "records": [],
+    }
+    entry.runtime_data.build_export_metadata.return_value = {"entry_id": "a"}
+    entry.runtime_data.build_synoptic_summary.return_value = {
+        "entry_id": "a",
+        "available": True,
+    }
+
+    mock_hass = MagicMock()
+    mock_hass.config_entries.async_entries.return_value = [entry]
+
+    exp = await _async_export_ledger(mock_hass, MagicMock(data={"format": "json"}))
+    assert exp["format"] == "json"
+    assert len(exp["stations"]) == 1
+
+    syn = await _async_get_synoptic_summary(mock_hass, MagicMock(data={"entry_id": "a"}))
+    assert syn["available"] is True
+    assert len(syn["stations"]) == 1
+
+    # Unmatched entry_id returns empty stations
+    syn_empty = await _async_get_synoptic_summary(mock_hass, MagicMock(data={"entry_id": "other"}))
+    assert syn_empty["stations"] == []
+
+    # Exercise async_setup service registration and handlers
+    mock_hass.services.has_service.return_value = False
+    registered = {}
+
+    def _capture(domain, service, handler, **kwargs):
+        registered[service] = handler
+
+    mock_hass.services.async_register.side_effect = _capture
+    with (
+        patch("custom_components.zambretti_sager.websocket_api.async_register_command"),
+        patch("custom_components.zambretti_sager._async_setup_frontend"),
+    ):
+        await async_setup(mock_hass, {})
+    assert {"reset_calibration", "export_ledger", "get_synoptic_summary"}.issubset(registered)
+    assert (await registered["export_ledger"](MagicMock(data={"format": "json"})))[
+        "format"
+    ] == "json"
+    assert (await registered["get_synoptic_summary"](MagicMock(data={})))["available"] is True

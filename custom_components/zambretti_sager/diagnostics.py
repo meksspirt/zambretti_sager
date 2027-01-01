@@ -37,6 +37,7 @@ async def async_get_config_entry_diagnostics(
             "p_24h": data.p_24h,
             "raw_pressure": data.raw_pressure,
             "delta_3h": data.delta_3h,
+            "tide_adjusted_delta_3h": data.tide_adjusted_delta_3h,
             "pressure_change_24h": data.pressure_change_24h,
             "trend_label": data.trend_label,
             "trend_rate_3h": data.trend_rate_3h,
@@ -44,9 +45,13 @@ async def async_get_config_entry_diagnostics(
             "wmo_tendency_code": data.wmo_tendency_code,
             "zambretti_state": data.zambretti_state,
             "sager_state": data.sager_state,
+            "sager_completeness": data.sager_completeness,
             "consensus_state": data.consensus_state,
             "model_divergence": data.model_divergence,
             "confidence": data.confidence,
+            "cyclone_bearing": data.cyclone_bearing,
+            "cyclone_direction": data.cyclone_direction,
+            "applicability_warnings": list(data.applicability_warnings),
             "zambretti_6h": data.zambretti_6h,
             "predicted_p_6h": data.predicted_p_6h,
             "zambretti_12h": data.zambretti_12h,
@@ -59,14 +64,17 @@ async def async_get_config_entry_diagnostics(
             "dew_point": data.dew_point,
             "apparent_temperature": data.apparent_temperature,
             "cloud_base": data.cloud_base,
+            "sky_state": data.sky_state,
             "barometric_stress": data.barometric_stress,
             "wind_degrees": data.wind_degrees,
             "wind_direction": data.wind_direction,
             "wind_speed": data.wind_speed,
+            "wind_evolution": data.wind_evolution,
             "humidity": data.humidity,
             "temperature": data.temperature if data.temperature_available else None,
             "altitude": data.altitude,
             "is_night": data.is_night,
+            "is_morning_solar": data.is_morning_solar,
             "rain": data.rain,
             "forecast_accuracy_24h": data.forecast_accuracy,
             "last_forecast_hit": data.last_forecast_hit,
@@ -75,6 +83,7 @@ async def async_get_config_entry_diagnostics(
             "wind_factor": data.wind_factor,
             "seasonal_factor": data.seasonal_factor,
             "precip_bias": data.precip_bias,
+            "precip_scale": data.precip_scale,
             "pressure_bias": data.pressure_bias,
             "mae_6h": data.mae_6h,
             "mae_12h": data.mae_12h,
@@ -82,6 +91,13 @@ async def async_get_config_entry_diagnostics(
             "skill_score_24h": data.skill_score_24h,
             "rain_accuracy": data.rain_accuracy,
             "rain_brier_score": data.rain_brier_score,
+            "rain_climatology_rate": data.rain_climatology_rate,
+            "rain_brier_skill_score": data.rain_brier_skill_score,
+            "rain_roc_auc": data.rain_roc_auc,
+            "storm_csi": data.storm_csi,
+            "storm_f1": data.storm_f1,
+            "morning_accuracy": data.morning_accuracy,
+            "non_morning_accuracy": data.non_morning_accuracy,
             "last_updated": data.last_updated.isoformat() if data.last_updated else None,
         }
 
@@ -103,6 +119,7 @@ async def async_get_config_entry_diagnostics(
             "temperature_sensor": coordinator.temp_id,
             "humidity_sensor": coordinator.humidity_id,
             "rain_sensor": getattr(coordinator, "rain_id", None),
+            "cloud_sensor": getattr(coordinator, "cloud_id", None),
             "use_sea_level": coordinator.use_sea_level,
             "altitude": coordinator.altitude,
             "thresholds": {
@@ -112,6 +129,16 @@ async def async_get_config_entry_diagnostics(
                 "fog_humidity": getattr(coordinator, "fog_humidity_threshold", None),
             },
             "history_buffer_length": len(coordinator._history_buffer),
+            "wind_history_buffer_length": (
+                len(coordinator._wind_history_buffer)
+                if hasattr(coordinator, "_wind_history_buffer")
+                else 0
+            ),
+            "temp_history_buffer_length": (
+                len(coordinator._temp_history_buffer)
+                if hasattr(coordinator, "_temp_history_buffer")
+                else 0
+            ),
             "history_warmed": coordinator._history_warmed,
             "ledger": (
                 coordinator._ledger.summary()

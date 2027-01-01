@@ -347,3 +347,134 @@ async def test_batch_recorder_populates_raw_buffer():
     assert res[3] == 1012.0
     assert mslp_buf.get_pressure_at(t_3h) == 1012.0
     assert raw_buf.get_pressure_at(t_3h) == 1000.0
+
+
+def test_wind_history_buffer_evolution_and_wraparound():
+    """Test backing, veering, steady, calm, wrap-around, and fallback logic."""
+    from custom_components.zambretti_sager.history import WindHistoryBuffer
+
+    buf = WindHistoryBuffer()
+    now = datetime.datetime(2026, 9, 21, 14, 0, tzinfo=datetime.UTC)
+    assert buf.classify_evolution(now) is None
+
+    # Calm wind overrides buffer
+    assert buf.classify_evolution(now, wind_speed=0.4) == "calm"
+
+    # Veering across North wrap-around: 350 -> 20 (+30 deg)
+    buf.append(now - datetime.timedelta(hours=6), 350.0)
+    buf.append(now, 20.0)
+    assert buf.classify_evolution(now, wind_speed=4.0) == "veering"
+
+    # Backing across North wrap-around: 10 -> 340 (-30 deg)
+    buf.clear()
+    buf.append(now - datetime.timedelta(hours=6), 10.0)
+    buf.append(now, 340.0)
+    assert buf.classify_evolution(now, wind_speed=4.0) == "backing"
+
+    # Steady wind (< 22.5 deg change) using min_span fallback (3h ago)
+    buf.clear()
+    buf.append(now - datetime.timedelta(hours=3), 180.0)
+    buf.append(now, 195.0)
+    assert buf.classify_evolution(now, wind_speed=3.0) == "steady"
+
+    # Out-of-order and duplicate timestamp handling
+    buf.append(now - datetime.timedelta(hours=2), 200.0)
+    buf.append(now - datetime.timedelta(hours=2), 210.0)
+    assert buf.get_direction_at(now - datetime.timedelta(hours=2)) == 210.0
+    assert len(buf.entries) == 3
+
+    # Stale latest sample returns None
+    assert buf.classify_evolution(now + datetime.timedelta(hours=2), wind_speed=4.0) is None
+
+
+def test_temperature_history_buffer_rolling_mean():
+    """Test 12-hour rolling mean temperature and pruning."""
+    from custom_components.zambretti_sager.history import TemperatureHistoryBuffer
+
+    buf = TemperatureHistoryBuffer()
+    now = datetime.datetime(2026, 9, 21, 14, 0, tzinfo=datetime.UTC)
+    assert buf.mean_temperature(now) is None
+
+    buf.append(now - datetime.timedelta(hours=14), 50.0)  # pruned on later append
+    buf.append(now - datetime.timedelta(hours=10), 10.0)
+    buf.append(now - datetime.timedelta(hours=4), 14.0)
+    buf.append(now - datetime.timedelta(hours=4), 16.0)
+    buf.append(now, 19.0)
+    assert len(buf) == 3
+    assert buf.mean_temperature(now) == pytest.approx(15.0)
+
+    buf.clear()
+    assert len(buf) == 0
+
+
+@pytest.mark.asyncio
+async def test_async_warm_wind_and_temperature_buffers():
+    """Test recorder warming helpers for wind direction and outdoor temperature."""
+    from unittest.mock import patch
+
+    from custom_components.zambretti_sager.history import (
+        TemperatureHistoryBuffer,
+        WindHistoryBuffer,
+        _parse_temperature_c_from_state,
+        _parse_wind_degrees_from_state,
+        async_warm_temperature_buffer,
+        async_warm_wind_buffer,
+    )
+
+    assert _parse_wind_degrees_from_state(None) is None
+    assert _parse_wind_degrees_from_state({"state": "NW"}) == 315.0
+    assert (
+        _parse_wind_degrees_from_state({"state": "custom", "attributes": {"bearing": 90}}) == 90.0
+    )
+    assert _parse_wind_degrees_from_state({"state": "unavailable"}) is None
+    assert _parse_temperature_c_from_state(None) is None
+    assert _parse_temperature_c_from_state({"state": "68", "uom": "°F"}) == pytest.approx(20.0)
+    assert _parse_temperature_c_from_state({"state": "293.15", "uom": "K"}) == pytest.approx(20.0)
+    assert _parse_temperature_c_from_state({"state": "unavailable"}) is None
+    assert _parse_temperature_c_from_state({"state": "bad"}) is None
+    assert (
+        _parse_temperature_c_from_state(
+            {"state": "20.0", "uom": "°C"}, converter=lambda v, u: v + 1.0
+        )
+        == 21.0
+    )
+    assert _parse_wind_degrees_from_state(MagicMock(state="90", attributes={})) == 90.0
+    assert (
+        _parse_wind_degrees_from_state({"state": "bad", "attributes": {"bearing": "nope"}}) is None
+    )
+
+    mock_hass = MagicMock()
+    mock_recorder = MagicMock()
+    now = datetime.datetime(2026, 9, 21, 14, 0, tzinfo=datetime.UTC)
+    t_1h = now - datetime.timedelta(hours=1)
+    w_state = MagicMock(state="180", last_changed=t_1h, attributes={})
+    t_state = MagicMock(state="12.5", last_changed=t_1h, attributes={"unit_of_measurement": "°C"})
+    mock_recorder.async_add_executor_job = AsyncMock(
+        side_effect=[
+            {"sensor.wind": [w_state]},
+            {"sensor.temp": [t_state]},
+        ]
+    )
+
+    w_buf = WindHistoryBuffer()
+    t_buf = TemperatureHistoryBuffer()
+    with patch(
+        "custom_components.zambretti_sager.history.get_instance", return_value=mock_recorder
+    ):
+        assert await async_warm_wind_buffer(mock_hass, "sensor.wind", w_buf) == 1
+        assert await async_warm_temperature_buffer(mock_hass, "sensor.temp", t_buf) == 1
+    assert w_buf.get_direction_at(t_1h) == 180.0
+    assert t_buf.mean_temperature(now) == 12.5
+
+    # Graceful failure when recorder raises
+    mock_recorder.async_add_executor_job = AsyncMock(side_effect=RuntimeError("DB down"))
+    with patch(
+        "custom_components.zambretti_sager.history.get_instance", return_value=mock_recorder
+    ):
+        assert await async_warm_wind_buffer(mock_hass, "sensor.wind", WindHistoryBuffer()) == 0
+        assert (
+            await async_warm_temperature_buffer(
+                mock_hass, "sensor.temp", TemperatureHistoryBuffer()
+            )
+            == 0
+        )

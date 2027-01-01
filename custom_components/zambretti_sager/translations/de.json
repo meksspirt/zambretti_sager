@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Schwellenwert für schnellen Druckabfall",
           "storm_precip_threshold": "Niederschlagsschwelle für Sturmwarnung",
           "frost_temp_threshold": "Temperaturschwelle für Frostrisiko",
-          "fog_humidity_threshold": "Feuchtigkeitsschwelle für Nebelrisiko"
+          "fog_humidity_threshold": "Feuchtigkeitsschwelle für Nebelrisiko",
+          "cloud_sensor": "Bewölkungs- / Helligkeitssensor (optional)"
         },
         "data_description": {
           "pressure_sensor": "Wählen Sie Ihren barometrischen Drucksensor",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Druckabfall innerhalb von 3 Stunden (hPa), der den Schnellabfall-Alarm auslöst",
           "storm_precip_threshold": "Niederschlagswahrscheinlichkeit (%), ab der eine Sturmwarnung ausgelöst wird",
           "frost_temp_threshold": "Temperatur (°C), bei oder unter der ein Frostrisiko gemeldet wird",
-          "fog_humidity_threshold": "Relative Luftfeuchtigkeit (%), die zusammen mit dem Nebelmodell für eine Nebelwarnung erforderlich ist"
+          "fog_humidity_threshold": "Relative Luftfeuchtigkeit (%), die zusammen mit dem Nebelmodell für eine Nebelwarnung erforderlich ist",
+          "cloud_sensor": "Optional: Bewölkungsgrad (%) oder Tageslicht-/Strahlungssensor für den Sager-Himmelszustand"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Schwellenwert für schnellen Druckabfall",
           "storm_precip_threshold": "Niederschlagsschwelle für Sturmwarnung",
           "frost_temp_threshold": "Temperaturschwelle für Frostrisiko",
-          "fog_humidity_threshold": "Feuchtigkeitsschwelle für Nebelrisiko"
+          "fog_humidity_threshold": "Feuchtigkeitsschwelle für Nebelrisiko",
+          "cloud_sensor": "Bewölkungs- / Helligkeitssensor (optional)"
         },
         "data_description": {
           "pressure_sensor": "Wählen Sie Ihren barometrischen Drucksensor",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Druckabfall innerhalb von 3 Stunden (hPa), der den Schnellabfall-Alarm auslöst",
           "storm_precip_threshold": "Niederschlagswahrscheinlichkeit (%), ab der eine Sturmwarnung ausgelöst wird",
           "frost_temp_threshold": "Temperatur (°C), bei oder unter der ein Frostrisiko gemeldet wird",
-          "fog_humidity_threshold": "Relative Luftfeuchtigkeit (%), die zusammen mit dem Nebelmodell für eine Nebelwarnung erforderlich ist"
+          "fog_humidity_threshold": "Relative Luftfeuchtigkeit (%), die zusammen mit dem Nebelmodell für eine Nebelwarnung erforderlich ist",
+          "cloud_sensor": "Optional: Bewölkungsgrad (%) oder Tageslicht-/Strahlungssensor für den Sager-Himmelszustand"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Schwellenwert für schnellen Druckabfall",
           "storm_precip_threshold": "Niederschlagsschwelle für Sturmwarnung",
           "frost_temp_threshold": "Temperaturschwelle für Frostrisiko",
-          "fog_humidity_threshold": "Feuchtigkeitsschwelle für Nebelrisiko"
+          "fog_humidity_threshold": "Feuchtigkeitsschwelle für Nebelrisiko",
+          "cloud_sensor": "Bewölkungs- / Helligkeitssensor (optional)"
         },
         "data_description": {
           "pressure_sensor": "Wählen Sie Ihren barometrischen Drucksensor",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Druckabfall innerhalb von 3 Stunden (hPa), der den Schnellabfall-Alarm auslöst",
           "storm_precip_threshold": "Niederschlagswahrscheinlichkeit (%), ab der eine Sturmwarnung ausgelöst wird",
           "frost_temp_threshold": "Temperatur (°C), bei oder unter der ein Frostrisiko gemeldet wird",
-          "fog_humidity_threshold": "Relative Luftfeuchtigkeit (%), die zusammen mit dem Nebelmodell für eine Nebelwarnung erforderlich ist"
+          "fog_humidity_threshold": "Relative Luftfeuchtigkeit (%), die zusammen mit dem Nebelmodell für eine Nebelwarnung erforderlich ist",
+          "cloud_sensor": "Optional: Bewölkungsgrad (%) oder Tageslicht-/Strahlungssensor für den Sager-Himmelszustand"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Konfigurationseintrag",
           "description": "Optionaler Eintrag. Wenn leer, werden alle Wetterstationen zurückgesetzt."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Verifizierungsprotokoll exportieren",
+      "description": "Gespeicherte Verifizierungsdatensätze und Spezifikationsmetadaten als JSON oder CSV exportieren.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Optionaler Eintrag für den Export. Ohne Angabe werden alle Stationen exportiert."
+        },
+        "format": {
+          "name": "Format",
+          "description": "Ausgabeformat: json oder csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Synoptische Zusammenfassung abrufen",
+      "description": "Strukturierten JSON-Überblick mit 24h-Druckverlauf, Winddrehung, Tiefdruckpeilung und Metriken zurückgeben.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Optionaler Eintrag für die Abfrage. Ohne Angabe werden alle Stationen zurückgegeben."
         }
       }
     }

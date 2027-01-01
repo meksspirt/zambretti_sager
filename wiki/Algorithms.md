@@ -8,17 +8,18 @@ The integration combines classic barometric methods (**Zambretti** and **Sager**
 
 Developed by **Negretti & Zambra (~1915)** for mechanical barometer forecasters (`calculate_zambretti_index` in `algorithms.py`).
 
-### Trend classification (`ΔP = P_now − P_3h`)
+### Trend classification (`ΔP_adj` = S₂ tide-compensated 3-hour delta)
 
-| Trend | 3-Hour Delta (`ΔP`) | Zambretti Index Range | Formula (`p_eff` in hPa) |
+| Trend | Condition (`classify_zambretti_trend`) | Zambretti Index Range | Formula (`p_eff` in hPa) |
 |---|---|---|---|
-| **Falling** | `≤ −1.6 hPa` | `1 – 9` | `round(127 − 0.12 · p_eff)`, clamped `[1, 9]` |
-| **Steady** | `−1.6 < ΔP < +1.6 hPa` | `10 – 19` | `round(144 − 0.13 · p_eff)`, clamped `[10, 19]` |
-| **Rising** | `≥ +1.6 hPa` | `20 – 32` | `round(185 − 0.16 · p_eff)`, clamped `[20, 32]` |
+| **Falling** | `ΔP_adj ≤ −1.6 hPa`, hysteresis `≤ −1.3 hPa` when previously falling, or sustained slow drop (`−1.6 < ΔP_adj ≤ −0.8`, `ΔP_6h ≤ −2.0`, `R² ≥ 0.5`) | `1 – 9` | `round(127 − 0.12 · p_eff)` (+1 if `≤ −3.5`, +2 if `≤ −5.0`), clamped `[1, 9]` |
+| **Steady** | Otherwise | `10 – 19` | `round(144 − 0.13 · p_eff)`, clamped `[10, 19]` |
+| **Rising** | `ΔP_adj ≥ +1.6 hPa`, hysteresis `≥ +1.3 hPa` when previously rising, or sustained slow rise (`+0.8 ≤ ΔP_adj < +1.6`, `ΔP_6h ≥ +2.0`, `R² ≥ 0.5`) | `20 – 32` | `round(185 − 0.16 · p_eff)`, clamped `[20, 32]` |
 
 Strict group-level clamping prevents high-pressure readings from overflowing across trend windows.
 
-### Seasonal & wind adjustments (`p_eff`)
+### Seasonal, wind & S₂ tide adjustments
+- **Semi-diurnal tide ($S_2$)**: `A(φ) = 1.16 · cos³(φ)` peaking at 10:00 / 22:00 local solar time is subtracted from `ΔP_3h` when coordinates are known (`calculate_tide_adjusted_delta_3h`).
 - **Seasonal offset** (`±1.0 hPa × seasonal_factor`): summer (`+1`, Jun–Aug in Northern Hemisphere / Dec–Feb in Southern Hemisphere), winter (`−1`), transition months (`0`).
 - **Wind offset** (`±1.5 hPa × wind_factor`): polar/continental winds (`N`/`NE` in Northern Hemisphere, `S`/`SE` in Southern) add `+1.5 hPa`; equatorial/oceanic winds (`S`/`SW` in Northern, `N`/`NW` in Southern) subtract `−1.5 hPa`.
 
@@ -26,24 +27,21 @@ The resulting index maps to 27 unique localized forecast states (plus `stable` f
 
 ---
 
-## 2. Sager Algorithm
+## 2. Sager Algorithm (Full Offline 5-Factor Upgrade)
 
 Developed by meteorologist **Raymond M. Sager** (`calculate_sager_forecast` in `algorithms.py`).
 
 ### Inputs
-1. **Pressure zone**:
+1. **Baseline-adjusted pressure (`p_adj`)** with bounded local offset (`±10 hPa` relative to `station_baseline`) and 5-band refinement (`> 1028 hPa` extra fair, `< 995 hPa` extra unsettled):
    - `> 1020 hPa` → **Fair**
    - `1005 – 1020 hPa` → **Changeable**
    - `< 1005 hPa` → **Unsettled**
-2. **3-hour pressure trend (`classify_pressure_trend`)**:
-   - `rising_rapidly`: `≥ +1.4 hPa`
-   - `rising_slowly`: `+0.7 to +1.4 hPa`
-   - `steady`: `−0.7 to +0.7 hPa`
-   - `falling_slowly`: `−1.4 to −0.7 hPa`
-   - `falling_rapidly`: `≤ −1.4 hPa`
-3. **Wind quadrant** (`northerly`, `easterly`, `southerly`, `westerly`) from 8-point compass (`N, NE, E, SE, S, SW, W, NW`), with meridional inversion (`northerly ↔ southerly`) when `latitude < 0`.
+2. **3-hour tide-adjusted trend (`classify_pressure_trend`)**: `rising_rapidly`, `rising_slowly`, `steady`, `falling_slowly`, `falling_rapidly`.
+3. **Wind quadrant** (`northerly`, `easterly`, `southerly`, `westerly`) with Southern Hemisphere inversion (`latitude < 0`).
+4. **6-hour wind evolution** (`WindHistoryBuffer.classify_evolution`): `backing`, `veering`, `steady`, `calm` (hemisphere-inverted: backing = approaching cyclone in NH, veering = approaching cyclone in SH).
+5. **Sky state proxy** (`classify_sky_state`): synthesized from optional `cloud_sensor` (`%`, daytime `lx`/`W/m²`), `rain`, `humidity`, `cloud_base` (LCL), and `fog_probability`.
 
-Outputs 11 localized Sager states.
+Outputs 11 localized Sager states plus `sager_completeness` (`0.25–1.0`).
 
 ---
 
@@ -82,13 +80,14 @@ To eliminate burst skew and 1-hPa integer quantization noise from Recorder state
 ## 5. Ensemble Consensus & Confidence
 
 ### Ensemble Consensus (`calculate_consensus_forecast`)
-Three models vote by coarse severity (`0` = settled, `5` = stormy):
+Three models vote by coarse severity (`0` = settled, `5` = stormy). Weights adapt dynamically to `sager_completeness`:
 
-| Model | Weight | Basis |
-|---|---|---|
-| **Zambretti** | `0.4` | 3-hour delta + sea-level pressure |
-| **Sager** | `0.3` | 3-hour trend + pressure zone + wind quadrant |
-| **Regression** | `0.3` | Zambretti evaluated with `trend_rate_3h` |
+| Sager completeness | Zambretti | Sager | Regression |
+|---|---|---|---|
+| `≥ 0.75` (full offline inputs) | `0.30` | `0.45` | `0.25` |
+| `≥ 0.50` | `0.35` | `0.35` | `0.30` |
+| `< 0.50` | `0.45` | `0.20` | `0.35` |
+| Default (omitted) | `0.40` | `0.30` | `0.30` |
 
 Selects the nearest candidate state (`consensus_state`) and computes `model_divergence = round((max_sev − min_sev) / 5 · 100)`.
 
@@ -98,9 +97,13 @@ Starts at `40` and adjusts for:
 - `trend_r2` (`+5` if `≥ 0.5`, `−5` if `< 0.2`)
 - Zambretti vs Sager severity agreement (`+5` on match, up to `−30` on `≥ 2` diff) and `model_divergence` (up to `−20`)
 - Pressure sample age (`last_reported`: `−10` >15m, `−20` >30m, `−35` >2h)
+- Mid-latitude applicability penalties (`|latitude| < 25°`: `−10`, `< 15°`: `−15`; `altitude > 1000 m`: `−10`, `> 2000 m`: `−15`) with `applicability_warnings`
 - Out-of-bounds physical pressure (`−15` outside `[950, 1060] hPa`)
 
 Quantized to `5%` increments with `4%` hysteresis to avoid Recorder churn.
+
+### Buys Ballot Cyclone Bearing (`calculate_cyclone_bearing`)
+During falling pressure (`ΔP_adj ≤ −0.7 hPa/3h`) with active wind (`≥ 1.5 m/s`) outside the equatorial band (`|lat| ≥ 10°`), estimates the approximate bearing toward the approaching low-pressure center (`wind_degrees + 110°` in NH, `− 110°` in SH).
 
 ---
 
@@ -118,40 +121,46 @@ Quantized to `5%` increments with `4%` hysteresis to avoid Recorder churn.
 
 ---
 
-## 7. Sea Level Correction & History Buffer
+## 7. Sea Level Correction & History Buffers
 
-When enabled for an absolute barometer (`pressure_util.py`, `coordinator.py`):
+When enabled for an absolute barometer (`pressure_util.py`, `coordinator.py`), station pressure is reduced to MSLP using the **PDAS / WMO standard atmosphere** with geopotential height and the **12-hour rolling mean outdoor temperature** (`TemperatureHistoryBuffer`):
 
 ```text
-P_sea = P_abs / (1 − (0.0065 × h) / (T + 0.0065 × h + 273.15))^5.257
+H = (R_e × h) / (R_e + h),   R_e = 6356766 m
+T_0 = T_s + 0.0065 × H
+P_0 = P_s × (T_0 / T_s)^5.255877
 ```
 
-Raw pressure readings are kept in `_raw_history_buffer` (`25h` capacity) and reduced to `_history_buffer` using current outdoor temperature (rebuilt only on startup, MSLP toggle, or `ΔT ≥ 0.5 °C`), preventing diurnal temperature swings from creating false pressure trends. Quiet intervals are resolved by `20`-minute nearest-point matching or bracketed linear interpolation across gaps up to `8` hours (`history.py`).
+Raw pressure readings are kept in `_raw_history_buffer` (`25h` capacity) and reduced to `_history_buffer` using the 12-hour mean temperature (rebuilt only on startup, MSLP toggle, or `ΔT_mean ≥ 0.5 °C`), preventing diurnal temperature swings from creating false pressure trends or breathing MSLP baselines. Quiet intervals are resolved by `20`-minute nearest-point matching or bracketed linear interpolation across gaps up to `8` hours (`history.py`). A companion `WindHistoryBuffer` (`7h` capacity) tracks 6-hour backing/veering wind evolution.
 
 ---
 
-## 8. Weighted Verification Ledger & Closed-Loop Self-Calibration
+## 8. Scientific Verification Ledger, Online Calibration & Services
 
 `ForecastLedger` (`ledger.py`) persists up to `200` records (recording at most once every `6` hours):
 
 1. Captures observed pressures at `+6h` (`5.0–7.5h`) and `+12h` (`11.0–13.5h`).
 2. Tracks precipitation over a **12-hour window** (`RAIN_VERIFY_WINDOW = 12h`).
-3. Verifies at `T+24h` using weighted criteria:
-   - `+6h` pressure within `±2.5 hPa` (**30%**)
-   - `+12h` pressure within `±3.5 hPa` (**30%**)
-   - `+24h` pressure within `±4.0–5.0 hPa` (**20%**)
-   - Precipitation (`precip_probability ≥ 50%` vs `rain_observed`, **20%**)
-   - Marks `hit` when `score ≥ 0.5` (and severity error `≤ 1`).
+3. Flags forecasts issued inside the **09:00 local solar time window** (`07:30–10:30`) to report `morning_accuracy` separately from `non_morning_accuracy`.
+4. Computes skill metrics against climatology and baselines:
+   - `rain_climatology_rate`, `rain_brier_score`, **`rain_brier_skill_score` (`1 − BS / BS_clim`)**, **`rain_roc_auc`** (exact Mann-Whitney U)
+   - **`storm_csi`** and **`storm_f1`** for storm events
+   - `mae_6h`, `mae_12h`, `mae_24h`, `skill_score_24h`
 
-After `CALIBRATION_MIN_SAMPLES = 3` verified records, 5 parameters self-tune (closed-loop):
+After `CALIBRATION_MIN_SAMPLES = 3` verified records, 6 parameters self-tune (closed-loop):
 
 | Parameter | Range (Default) | Method |
 |---|---|---|
 | `adaptive_damping` | `0.45 – 0.85` (`0.65`, step `0.02`) | Weighted RMSE minimization over `+24h` (`1.0`) and `+6h` (`0.5`) |
 | `wind_factor` | `0.25 – 1.75` (`1.0`, step `0.05`) | Strictly from observed rain or weather truth (`actual_state`) |
 | `seasonal_factor` | `0.25 – 1.75` (`1.0`, step `0.05`) | Strictly from observed rain or weather truth (`actual_state`) |
-| `precip_bias` | `−15.0 – +15.0 %` (`0.0`, step `2.0%`) | From 12h precipitation hits/misses |
+| `precip_bias` | `−25.0 – +25.0 %` (`0.0`, step `2.0%`) | From 12h precipitation hits/misses |
+| `precip_scale` | `0.55 – 1.25` (`1.0`, step `0.03`) | Online Platt-style Brier-loss minimization around 50% |
 | `pressure_bias` | `−2.0 – +2.0 hPa` (`0.0`, step `0.1 hPa`) | Nudges when `|24h error| > 2.0 hPa`; decays toward `0.0` otherwise |
+
+### Response Services
+- **`zambretti_sager.export_ledger`** (`SupportsResponse.ONLY`): exports records, summary metrics, and full methodological metadata (formula branch, MSLP reduction, tide compensation, coordinates, altitude, active sensors) as JSON or CSV.
+- **`zambretti_sager.get_synoptic_summary`** (`SupportsResponse.ONLY`): returns a structured JSON snapshot (24h pressure trajectory, WMO tendency description, wind evolution, cyclone bearing, LCL, sky state, model divergence, applicability warnings, and ledger metrics) ready for Home Assistant Assist / local LLMs.
 
 ---
 

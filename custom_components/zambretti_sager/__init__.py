@@ -7,7 +7,7 @@ import logging
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
 
@@ -19,6 +19,15 @@ _LOGGER = logging.getLogger(__name__)
 
 SERVICE_RESET_CALIBRATION = "reset_calibration"
 SERVICE_RESET_SCHEMA = vol.Schema({vol.Optional("entry_id"): cv.string})
+SERVICE_EXPORT_LEDGER = "export_ledger"
+SERVICE_EXPORT_LEDGER_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entry_id"): cv.string,
+        vol.Optional("format", default="json"): vol.In(["json", "csv"]),
+    }
+)
+SERVICE_GET_SYNOPTIC_SUMMARY = "get_synoptic_summary"
+SERVICE_SYNOPTIC_SCHEMA = vol.Schema({vol.Optional("entry_id"): cv.string})
 
 PLATFORMS: list[Platform] = [
     Platform.SENSOR,
@@ -86,6 +95,47 @@ async def _async_reset_calibration(hass: HomeAssistant, call: ServiceCall) -> No
         _LOGGER.info("Reset forecast verification ledger and calibration for %s", entry.title)
 
 
+async def _async_export_ledger(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Handle the zambretti_sager.export_ledger service call."""
+    target_entry_id: str | None = call.data.get("entry_id")
+    export_format: str = call.data.get("format", "json")
+    stations: list[dict] = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if target_entry_id and entry.entry_id != target_entry_id:
+            continue
+        coordinator = getattr(entry, "runtime_data", None)
+        if coordinator is None or not hasattr(coordinator, "_ledger"):
+            continue
+        await coordinator._ledger.async_load()
+        metadata = (
+            coordinator.build_export_metadata()
+            if hasattr(coordinator, "build_export_metadata")
+            else {"entry_id": entry.entry_id, "title": entry.title}
+        )
+        stations.append(coordinator._ledger.export_data(export_format, metadata=metadata))
+
+    if len(stations) == 1:
+        return {**stations[0], "stations": stations}
+    return {"format": export_format, "stations": stations}
+
+
+async def _async_get_synoptic_summary(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Handle the zambretti_sager.get_synoptic_summary service call."""
+    target_entry_id: str | None = call.data.get("entry_id")
+    stations: list[dict] = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if target_entry_id and entry.entry_id != target_entry_id:
+            continue
+        coordinator = getattr(entry, "runtime_data", None)
+        if coordinator is None or not hasattr(coordinator, "build_synoptic_summary"):
+            continue
+        stations.append(coordinator.build_synoptic_summary())
+
+    if len(stations) == 1:
+        return {**stations[0], "stations": stations}
+    return {"stations": stations}
+
+
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Set up the Zambretti & Sager domain.
 
@@ -103,6 +153,30 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             SERVICE_RESET_CALIBRATION,
             _handle_reset,
             schema=SERVICE_RESET_SCHEMA,
+        )
+    if not hass.services.has_service(DOMAIN, SERVICE_EXPORT_LEDGER):
+
+        async def _handle_export(call: ServiceCall) -> ServiceResponse:
+            return await _async_export_ledger(hass, call)
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_EXPORT_LEDGER,
+            _handle_export,
+            schema=SERVICE_EXPORT_LEDGER_SCHEMA,
+            supports_response=SupportsResponse.ONLY,
+        )
+    if not hass.services.has_service(DOMAIN, SERVICE_GET_SYNOPTIC_SUMMARY):
+
+        async def _handle_synoptic(call: ServiceCall) -> ServiceResponse:
+            return await _async_get_synoptic_summary(hass, call)
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_GET_SYNOPTIC_SUMMARY,
+            _handle_synoptic,
+            schema=SERVICE_SYNOPTIC_SCHEMA,
+            supports_response=SupportsResponse.ONLY,
         )
     await _async_setup_frontend(hass)
     return True

@@ -9,8 +9,10 @@ import datetime
 import logging
 
 from homeassistant.components.recorder import get_instance, history
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .pressure_util import parse_pressure_hpa_from_history
 
@@ -21,6 +23,27 @@ BUFFER_MAX_AGE = datetime.timedelta(hours=25)
 # either accepted or rejected identically regardless of the data source.
 DEFAULT_TOLERANCE = datetime.timedelta(minutes=20)
 MAX_STEP_HOLD = datetime.timedelta(hours=8)
+WIND_BUFFER_MAX_AGE = datetime.timedelta(hours=7)
+TEMP_BUFFER_MAX_AGE = datetime.timedelta(hours=12)
+_INVALID_STATES = frozenset({"unknown", "unavailable", "none", ""})
+_COMPASS_16_TO_DEGREES: dict[str, float] = {
+    "N": 0.0,
+    "NNE": 22.5,
+    "NE": 45.0,
+    "ENE": 67.5,
+    "E": 90.0,
+    "ESE": 112.5,
+    "SE": 135.0,
+    "SSE": 157.5,
+    "S": 180.0,
+    "SSW": 202.5,
+    "SW": 225.0,
+    "WSW": 247.5,
+    "W": 270.0,
+    "WNW": 292.5,
+    "NW": 315.0,
+    "NNW": 337.5,
+}
 
 
 def _resolve_pressure_from_points(
@@ -263,3 +286,304 @@ async def async_get_history_pressure_from_recorder(
         pressure_corrector=pressure_corrector,
     )
     return batch_res.get(hours)
+
+
+def _parse_wind_degrees_from_state(state) -> float | None:
+    """Parse wind direction in degrees from a State, dict, or LazyState."""
+    if state is None:
+        return None
+    if isinstance(state, dict):
+        raw_val = state.get("state") or state.get("s")
+        attrs = state.get("attributes") or {}
+    else:
+        raw_val = getattr(state, "state", None)
+        attrs = getattr(state, "attributes", None) or {}
+
+    if raw_val is None or str(raw_val).strip().lower() in _INVALID_STATES:
+        return None
+
+    try:
+        return float(raw_val) % 360.0
+    except (TypeError, ValueError):
+        pass
+
+    for attr in ("wind_bearing", "wind_degrees", "bearing", "degrees"):
+        val = attrs.get(attr)
+        if val is not None:
+            try:
+                return float(val) % 360.0
+            except (TypeError, ValueError):
+                continue
+
+    compass = str(raw_val).strip().upper()
+    return _COMPASS_16_TO_DEGREES.get(compass)
+
+
+def _parse_temperature_c_from_state(
+    state,
+    converter: Callable[[float, str | None], float] | None = None,
+) -> float | None:
+    """Parse outdoor temperature in °C from a State, dict, or LazyState."""
+    if state is None:
+        return None
+    if isinstance(state, dict):
+        raw_val = state.get("state") or state.get("s")
+        attrs = state.get("attributes") or {}
+        unit = (
+            state.get("unit_of_measurement") or state.get("uom") or attrs.get("unit_of_measurement")
+        )
+    else:
+        raw_val = getattr(state, "state", None)
+        attrs = getattr(state, "attributes", None) or {}
+        unit = attrs.get("unit_of_measurement")
+
+    if raw_val is None or str(raw_val).strip().lower() in _INVALID_STATES:
+        return None
+    try:
+        val = float(raw_val)
+    except (TypeError, ValueError):
+        return None
+
+    if converter is not None:
+        return converter(val, unit if isinstance(unit, str) else None)
+
+    if unit and isinstance(unit, str):
+        try:
+            return float(TemperatureConverter.convert(val, unit, UnitOfTemperature.CELSIUS))
+        except Exception:
+            unit_clean = unit.upper().replace("°", "").strip()
+            if unit_clean == "F":
+                return (val - 32.0) * 5.0 / 9.0
+            if unit_clean == "K":
+                return val - 273.15
+    return val
+
+
+class WindHistoryBuffer:
+    """In-memory rolling buffer of wind direction readings (degrees)."""
+
+    def __init__(self, max_age: datetime.timedelta = WIND_BUFFER_MAX_AGE) -> None:
+        self.max_age = max_age
+        self._buffer: list[tuple[datetime.datetime, float]] = []
+
+    def append(self, timestamp: datetime.datetime, degrees: float) -> None:
+        """Add a normalized wind direction reading maintaining chronological order."""
+        normalized = degrees % 360.0
+        if not self._buffer or timestamp > self._buffer[-1][0]:
+            self._buffer.append((timestamp, normalized))
+        elif timestamp == self._buffer[-1][0]:
+            self._buffer[-1] = (timestamp, normalized)
+        else:
+            idx = bisect.bisect_left(self._buffer, timestamp, key=lambda x: x[0])
+            if idx < len(self._buffer) and self._buffer[idx][0] == timestamp:
+                self._buffer[idx] = (timestamp, normalized)
+            else:
+                self._buffer.insert(idx, (timestamp, normalized))
+        self.prune(timestamp - self.max_age)
+
+    def prune(self, cutoff: datetime.datetime) -> None:
+        """Remove entries recorded before cutoff."""
+        if not self._buffer:
+            return
+        idx = bisect.bisect_left(self._buffer, cutoff, key=lambda x: x[0])
+        if idx > 0:
+            del self._buffer[:idx]
+
+    def get_direction_at(
+        self,
+        target_time: datetime.datetime,
+        tolerance: datetime.timedelta = datetime.timedelta(minutes=30),
+    ) -> float | None:
+        """Return nearest wind direction within tolerance of target_time."""
+        if not self._buffer:
+            return None
+        idx = bisect.bisect_left(self._buffer, target_time, key=lambda x: x[0])
+        best_dir: float | None = None
+        best_diff = tolerance
+        if idx > 0:
+            t_prev, d_prev = self._buffer[idx - 1]
+            diff_prev = abs(t_prev - target_time)
+            if diff_prev <= best_diff:
+                best_diff = diff_prev
+                best_dir = d_prev
+        if idx < len(self._buffer):
+            t_next, d_next = self._buffer[idx]
+            diff_next = abs(t_next - target_time)
+            if diff_next <= best_diff:
+                best_dir = d_next
+        return best_dir
+
+    def classify_evolution(
+        self,
+        now: datetime.datetime,
+        wind_speed: float | None = None,
+        lookback_hours: float = 6.0,
+        min_span_hours: float = 2.0,
+    ) -> str | None:
+        """Classify 6-hour wind evolution as 'calm', 'steady', 'veering', or 'backing'."""
+        if wind_speed is not None and wind_speed < 0.8:
+            return "calm"
+        if not self._buffer:
+            return None
+
+        t_now, dir_now = self._buffer[-1]
+        if now - t_now > datetime.timedelta(minutes=45):
+            return None
+
+        target = now - datetime.timedelta(hours=lookback_hours)
+        dir_prev = self.get_direction_at(target, tolerance=datetime.timedelta(minutes=45))
+        if dir_prev is None:
+            earliest = now - datetime.timedelta(hours=lookback_hours + 1.0)
+            latest = now - datetime.timedelta(hours=min_span_hours)
+            for ts, deg in self._buffer:
+                if earliest <= ts <= latest:
+                    dir_prev = deg
+                    break
+        if dir_prev is None:
+            return None
+
+        delta = (dir_now - dir_prev + 180.0) % 360.0 - 180.0
+        if abs(delta) < 22.5:
+            return "steady"
+        return "veering" if delta > 0 else "backing"
+
+    def clear(self) -> None:
+        """Clear all wind direction entries."""
+        self._buffer.clear()
+
+    def __len__(self) -> int:
+        return len(self._buffer)
+
+    @property
+    def entries(self) -> list[tuple[datetime.datetime, float]]:
+        """Return a copy of entries in chronological order."""
+        return list(self._buffer)
+
+
+class TemperatureHistoryBuffer:
+    """In-memory rolling buffer of outdoor temperature readings (°C)."""
+
+    def __init__(self, max_age: datetime.timedelta = TEMP_BUFFER_MAX_AGE) -> None:
+        self.max_age = max_age
+        self._buffer: list[tuple[datetime.datetime, float]] = []
+
+    def append(self, timestamp: datetime.datetime, temp_c: float) -> None:
+        """Add a temperature reading maintaining chronological order."""
+        if not self._buffer or timestamp > self._buffer[-1][0]:
+            self._buffer.append((timestamp, temp_c))
+        elif timestamp == self._buffer[-1][0]:
+            self._buffer[-1] = (timestamp, temp_c)
+        else:
+            idx = bisect.bisect_left(self._buffer, timestamp, key=lambda x: x[0])
+            if idx < len(self._buffer) and self._buffer[idx][0] == timestamp:
+                self._buffer[idx] = (timestamp, temp_c)
+            else:
+                self._buffer.insert(idx, (timestamp, temp_c))
+        self.prune(timestamp - self.max_age)
+
+    def prune(self, cutoff: datetime.datetime) -> None:
+        """Remove entries recorded before cutoff."""
+        if not self._buffer:
+            return
+        idx = bisect.bisect_left(self._buffer, cutoff, key=lambda x: x[0])
+        if idx > 0:
+            del self._buffer[:idx]
+
+    def mean_temperature(self, now: datetime.datetime) -> float | None:
+        """Return rolling arithmetic mean temperature (°C) over max_age ending at now."""
+        cutoff = now - self.max_age
+        values = [temp for ts, temp in self._buffer if cutoff <= ts <= now]
+        if not values:
+            return None
+        return round(sum(values) / len(values), 2)
+
+    def clear(self) -> None:
+        """Clear all temperature entries."""
+        self._buffer.clear()
+
+    def __len__(self) -> int:
+        return len(self._buffer)
+
+    @property
+    def entries(self) -> list[tuple[datetime.datetime, float]]:
+        """Return a copy of entries in chronological order."""
+        return list(self._buffer)
+
+
+async def async_warm_wind_buffer(
+    hass: HomeAssistant,
+    wind_id: str,
+    buffer: WindHistoryBuffer,
+    hours: int = 7,
+) -> int:
+    """Warm up the wind direction buffer from recorder history."""
+    now = dt_util.utcnow()
+    start_time = now - datetime.timedelta(hours=hours)
+    loaded = 0
+    try:
+        events = await asyncio.wait_for(
+            get_instance(hass).async_add_executor_job(
+                history.get_significant_states,
+                hass,
+                start_time,
+                now,
+                [wind_id],
+            ),
+            timeout=30.0,
+        )
+        if wind_id in events and events[wind_id]:
+            for state in events[wind_id]:
+                t = getattr(state, "last_changed", getattr(state, "last_updated", None))
+                if t is None:
+                    continue
+                deg = _parse_wind_degrees_from_state(state)
+                if deg is not None:
+                    buffer.append(t, deg)
+                    loaded += 1
+            _LOGGER.debug("Warmed wind buffer with %d points for %s", loaded, wind_id)
+    except Exception:
+        _LOGGER.warning(
+            "Could not warm wind history from recorder for %s, will accumulate in memory",
+            wind_id,
+        )
+    return loaded
+
+
+async def async_warm_temperature_buffer(
+    hass: HomeAssistant,
+    temp_id: str,
+    buffer: TemperatureHistoryBuffer,
+    hours: int = 12,
+    converter: Callable[[float, str | None], float] | None = None,
+) -> int:
+    """Warm up the temperature buffer from recorder history."""
+    now = dt_util.utcnow()
+    start_time = now - datetime.timedelta(hours=hours)
+    loaded = 0
+    try:
+        events = await asyncio.wait_for(
+            get_instance(hass).async_add_executor_job(
+                history.get_significant_states,
+                hass,
+                start_time,
+                now,
+                [temp_id],
+            ),
+            timeout=30.0,
+        )
+        if temp_id in events and events[temp_id]:
+            for state in events[temp_id]:
+                t = getattr(state, "last_changed", getattr(state, "last_updated", None))
+                if t is None:
+                    continue
+                temp_c = _parse_temperature_c_from_state(state, converter=converter)
+                if temp_c is not None:
+                    buffer.append(t, temp_c)
+                    loaded += 1
+            _LOGGER.debug("Warmed temperature buffer with %d points for %s", loaded, temp_id)
+    except Exception:
+        _LOGGER.warning(
+            "Could not warm temperature history from recorder for %s, will accumulate in memory",
+            temp_id,
+        )
+    return loaded

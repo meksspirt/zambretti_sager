@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Hızlı basınç düşüşü eşiği",
           "storm_precip_threshold": "Fırtına yağış olasılığı eşiği",
           "frost_temp_threshold": "Don sıcaklığı eşiği",
-          "fog_humidity_threshold": "Sis nem eşiği"
+          "fog_humidity_threshold": "Sis nem eşiği",
+          "cloud_sensor": "Bulut / Aydınlatma Sensörü (isteğe bağlı)"
         },
         "data_description": {
           "pressure_sensor": "Barometrik basınç sensörünüzü seçin",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Hızlı düşüş uyarısını tetikleyen 3 saatlik basınç düşüşü (hPa)",
           "storm_precip_threshold": "Üzerinde fırtına uyarısı verilen yağış olasılığı (%)",
           "frost_temp_threshold": "Don riskinin bildirildiği veya altındaki sıcaklık (°C)",
-          "fog_humidity_threshold": "Sis riski uyarısı için sis modeliyle birlikte gereken bağıl nem (%)"
+          "fog_humidity_threshold": "Sis riski uyarısı için sis modeliyle birlikte gereken bağıl nem (%)",
+          "cloud_sensor": "İsteğe bağlı: Sager gökyüzü durumu için bulutluluk (%) veya gündüz aydınlatma/ışınım sensörü"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Hızlı basınç düşüşü eşiği",
           "storm_precip_threshold": "Fırtına yağış olasılığı eşiği",
           "frost_temp_threshold": "Don sıcaklığı eşiği",
-          "fog_humidity_threshold": "Sis nem eşiği"
+          "fog_humidity_threshold": "Sis nem eşiği",
+          "cloud_sensor": "Bulut / Aydınlatma Sensörü (isteğe bağlı)"
         },
         "data_description": {
           "pressure_sensor": "Barometrik basınç sensörünüzü seçin",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Hızlı düşüş uyarısını tetikleyen 3 saatlik basınç düşüşü (hPa)",
           "storm_precip_threshold": "Üzerinde fırtına uyarısı verilen yağış olasılığı (%)",
           "frost_temp_threshold": "Don riskinin bildirildiği veya altındaki sıcaklık (°C)",
-          "fog_humidity_threshold": "Sis riski uyarısı için sis modeliyle birlikte gereken bağıl nem (%)"
+          "fog_humidity_threshold": "Sis riski uyarısı için sis modeliyle birlikte gereken bağıl nem (%)",
+          "cloud_sensor": "İsteğe bağlı: Sager gökyüzü durumu için bulutluluk (%) veya gündüz aydınlatma/ışınım sensörü"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Hızlı basınç düşüşü eşiği",
           "storm_precip_threshold": "Fırtına yağış olasılığı eşiği",
           "frost_temp_threshold": "Don sıcaklığı eşiği",
-          "fog_humidity_threshold": "Sis nem eşiği"
+          "fog_humidity_threshold": "Sis nem eşiği",
+          "cloud_sensor": "Bulut / Aydınlatma Sensörü (isteğe bağlı)"
         },
         "data_description": {
           "pressure_sensor": "Barometrik basınç sensörünüzü seçin",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Hızlı düşüş uyarısını tetikleyen 3 saatlik basınç düşüşü (hPa)",
           "storm_precip_threshold": "Üzerinde fırtına uyarısı verilen yağış olasılığı (%)",
           "frost_temp_threshold": "Don riskinin bildirildiği veya altındaki sıcaklık (°C)",
-          "fog_humidity_threshold": "Sis riski uyarısı için sis modeliyle birlikte gereken bağıl nem (%)"
+          "fog_humidity_threshold": "Sis riski uyarısı için sis modeliyle birlikte gereken bağıl nem (%)",
+          "cloud_sensor": "İsteğe bağlı: Sager gökyüzü durumu için bulutluluk (%) veya gündüz aydınlatma/ışınım sensörü"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Yapılandırma girişi",
           "description": "İsteğe bağlı giriş. Belirtilmezse tüm istasyonları sıfırlar."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Doğrulama günlüğünü dışa aktar",
+      "description": "Kayıtlı doğrulama kayıtlarını ve teknik özellik üst verilerini JSON veya CSV olarak dışa aktarır.",
+      "fields": {
+        "entry_id": {
+          "name": "Yapılandırma girişi",
+          "description": "Dışa aktarılacak isteğe bağlı giriş. Boş bırakılırsa tüm istasyonlar dışa aktarılır."
+        },
+        "format": {
+          "name": "Biçim",
+          "description": "Çıktı biçimi: json veya csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Sinoptik özeti al",
+      "description": "24 saatlik basınç eğrisi, rüzgar dönüşü, siklon yönü ve doğrulama metriklerini içeren JSON özeti döndürür.",
+      "fields": {
+        "entry_id": {
+          "name": "Yapılandırma girişi",
+          "description": "Sorgulanacak isteğe bağlı giriş. Boş bırakılırsa tüm istasyonları döndürür."
         }
       }
     }

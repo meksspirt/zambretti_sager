@@ -4,7 +4,7 @@ A **Home Assistant custom integration** that forecasts weather locally using the
 
 | | |
 |---|---|
-| **Version** | `2.5.1` |
+| **Version** | `2.6.0` |
 | **Domain** | `zambretti_sager` |
 | **Integration Type** | `service` (`iot_class: calculated`) |
 | **HACS** | ✅ Supported |
@@ -16,13 +16,14 @@ A **Home Assistant custom integration** that forecasts weather locally using the
 ## Features
 
 - **Native Weather Entity** — `weather` platform with `FORECAST_HOURLY` (`+6h`, `+12h`, `+24h`), `FORECAST_DAILY` (`+24h`), per-horizon `is_night` & precipitation probability, `clear-night`, `snowy`, `snowy-rainy`, `fog`, and low-cloud stratus override (`RH` + `LCL`)
-- **27 Zambretti States** — derived from the 32-point Zambretti scale (plus `stable`), 3-hour barometric trends, hemisphere-aware season, and wind direction
-- **11 Sager States** — wind-refined synoptic forecast combining pressure zone, 3-hour trend, and wind quadrant (with Southern Hemisphere inversion)
+- **27 Zambretti States** — derived from the 32-point Zambretti scale (plus `stable`), S₂ tide-compensated 3h trends, slow-front 6h detection with hysteresis, storm boost, hemisphere-aware season, and wind direction
+- **11 Offline 5-Factor Sager States** — baseline-adjusted pressure zone, tide-compensated 3h trend, hemisphere-aware wind quadrant, 6h wind evolution (`backing`/`veering`), and sky state proxy (with optional `cloud_sensor`)
 - **Extended Forecasts (`+6h`, `+12h`, `+24h`)** — multi-window rate blending (`12h`/`6h`/regression/`3h`), uniform 15-minute resampled recency-weighted regression, `R²` scaling on all horizons, exponential synoptic decay, deep-anomaly wave exhaustion, and station-baseline reversion
-- **22 Sensors & 4 Alert Binary Sensors** — precipitation/snow/fog probabilities, apparent temperature (Wind Chill & Heat Index), cloud base (Espy's LCL), barometric stress, WMO `0–8` tendency, sea-level & station pressure, `forecast_confidence`, `model_divergence`, and configurable alerts (`pressure_falling_rapidly`, `storm_warning`, `frost_risk`, `fog_risk`)
-- **Ensemble Consensus** — weighted Zambretti (`0.4`), Sager (`0.3`), and pressure-regression (`0.3`) consensus
-- **Weighted Multi-Horizon Verification Ledger** — scores `+6h`, `+12h`, `+24h` pressures and a 12-hour precipitation window, exposing `forecast_accuracy_24h` (`mae_6h`, `mae_12h`, `mae_24h`, `skill_score_24h`, `rain_accuracy`, `rain_brier_score`) and `last_forecast_hit`
-- **Closed-Loop Self-Calibration** — adapts `adaptive_damping`, `wind_factor`, `seasonal_factor`, `precip_bias`, and `pressure_bias` from verified outcomes (with `zambretti_sager.reset_calibration` service)
+- **22 Sensors & 4 Alert Binary Sensors** — precipitation/snow/fog probabilities, apparent temperature (Wind Chill & Heat Index), cloud base (Espy's LCL), barometric stress, WMO `0–8` tendency, PDAS sea-level (12h mean temp) & station pressure, Buys Ballot cyclone bearing, `forecast_confidence`, `model_divergence`, and configurable alerts
+- **Dynamic Ensemble Consensus** — Zambretti, Sager, and pressure-regression consensus with weights driven by `sager_completeness`
+- **Scientific Verification Ledger** — scores `+6h`, `+12h`, `+24h` pressures and a 12-hour precipitation window, exposing `forecast_accuracy_24h` (`mae_6h`/`12h`/`24h`, `skill_score_24h`, `rain_accuracy`, `rain_brier_score`, `rain_climatology_rate`, `rain_brier_skill_score`, `rain_roc_auc`, `storm_csi`, `storm_f1`, `morning_accuracy`, `non_morning_accuracy`) and `last_forecast_hit`
+- **Closed-Loop 6-Parameter Self-Calibration** — adapts `adaptive_damping`, `wind_factor`, `seasonal_factor`, `precip_bias` (`±25%`), `precip_scale` (Brier loss), and `pressure_bias` from verified outcomes
+- **Services for Science & Assist/LLMs** — `reset_calibration`, `export_ledger` (JSON/CSV), and `get_synoptic_summary` (structured JSON snapshot)
 - **Local-First Altitude & MSLP Protection** — temperature-compensated barometric reduction with automatic MSLP/QNH detection, Local-First altitude resolution, and 15-minute sensor outage grace period
 - **Built-in Lovelace Card** — `Modern`, `Vintage Aneroid Barometer`, and `Compact Tile` styles with visual editor, animated SVG icons, `hass-more-info` dialogs, and interactive 24h chart scrubbing
 - **Localization** — **21 locales** across Home Assistant backend and Lovelace card/editor
@@ -45,7 +46,7 @@ A **Home Assistant custom integration** that forecasts weather locally using the
 
 - Home Assistant **2024.1.0** or newer
 - Barometric pressure sensor (`hPa`, `mbar`, `Pa`, `kPa`, `mmHg`, `inHg`, `bar`, `psi`)
-- Optional: wind direction, wind speed, outdoor temperature, outdoor humidity, and rain/precipitation sensors
+- Optional: wind direction, wind speed, outdoor temperature, outdoor humidity, rain/precipitation, and cloud/illuminance sensors
 
 ---
 

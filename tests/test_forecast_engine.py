@@ -198,3 +198,38 @@ def test_forecast_engine_applies_calibration_factors():
     assert calibrated.seasonal_factor == 0.5
     assert calibrated.precip_bias == 10.0
     assert calibrated.precip_probability == baseline.precip_probability + 10
+
+
+def test_forecast_engine_full_upgrade_fields():
+    """Test tide adjustment, wind evolution, sky proxy, cyclone bearing, and warnings."""
+    now = datetime.datetime(2026, 9, 21, 9, 0, tzinfo=datetime.UTC)
+    obs = WeatherObservations(
+        p_now=1004.0,
+        p_3h=1008.0,
+        p_6h=1011.0,
+        p_12h=1014.0,
+        wind_degrees=180.0,
+        wind_speed=6.0,
+        wind_evolution="backing",
+        humidity=88.0,
+        temperature=14.0,
+        temperature_available=True,
+        altitude=1200.0,
+        latitude=20.0,
+        longitude=0.0,
+        rain=True,
+        trend_r2=0.85,
+        station_baseline=1012.0,
+        calibration_precip_scale=0.9,
+        timestamp=now,
+    )
+    data = ForecastEngine.compute(obs)
+    assert data.tide_adjusted_delta_3h is not None
+    assert data.wind_evolution == "backing"
+    assert data.sky_state == "precipitation"
+    assert data.sager_completeness == 1.0
+    assert data.cyclone_bearing is not None and data.cyclone_direction is not None
+    assert data.is_morning_solar is True
+    assert "low_latitude" in data.applicability_warnings
+    assert "high_altitude" in data.applicability_warnings
+    assert data.precip_scale == 0.9

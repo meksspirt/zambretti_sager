@@ -480,3 +480,37 @@ async def test_weather_horizon_per_step_is_night(mock_coordinator):
     assert hourly[0]["condition"] == "clear-night"
     assert hourly[1]["condition"] == "clear-night"
     assert hourly[2]["condition"] == "sunny"
+
+
+def test_new_sensor_attributes_emitted_when_present(mock_coordinator):
+    """Test new upgrade attributes appear only when populated."""
+    mock_coordinator.data.wind_evolution = "backing"
+    mock_coordinator.data.sky_state = "overcast"
+    mock_coordinator.data.sager_completeness = 1.0
+    mock_coordinator.data.tide_adjusted_delta_3h = 1.9
+    mock_coordinator.data.cyclone_bearing = 290.0
+    mock_coordinator.data.cyclone_direction = "NW"
+    mock_coordinator.data.applicability_warnings = ("low_latitude",)
+    mock_coordinator.data.rain_brier_skill_score = 0.25
+    mock_coordinator.data.rain_roc_auc = 0.78
+    mock_coordinator.data.precip_scale = 0.94
+
+    z_attrs = _sensor(mock_coordinator, "zambretti").extra_state_attributes
+    assert z_attrs["wind_evolution"] == "backing"
+    assert z_attrs["sky_state"] == "overcast"
+    assert z_attrs["cyclone_direction"] == "NW"
+    assert z_attrs["applicability_warnings"] == ["low_latitude"]
+
+    s_attrs = _sensor(mock_coordinator, "sager").extra_state_attributes
+    assert s_attrs == {
+        "wind_evolution": "backing",
+        "sky_state": "overcast",
+        "sager_completeness": 1.0,
+    }
+
+    acc_attrs = _sensor(mock_coordinator, "forecast_accuracy_24h").extra_state_attributes
+    assert acc_attrs["rain_brier_skill_score"] == 0.25
+    assert acc_attrs["rain_roc_auc"] == 0.78
+
+    damp_attrs = _sensor(mock_coordinator, "adaptive_damping").extra_state_attributes
+    assert damp_attrs["precip_scale"] == 0.94

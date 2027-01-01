@@ -584,3 +584,49 @@ async def test_ledger_calibrates_and_resets_pressure_bias():
 
     await reloaded.async_reset()
     assert reloaded.pressure_bias == pytest.approx(0.0)
+
+
+@pytest.mark.asyncio
+async def test_ledger_scientific_metrics_morning_split_and_export():
+    """Test BSS, ROC AUC, storm CSI/F1, precip_scale, morning split, and JSON/CSV export."""
+    store = FakeStore()
+    ledger = ForecastLedger(None, "entry", store=store)
+    now = datetime.datetime(2026, 9, 21, 9, 0, tzinfo=datetime.UTC)
+
+    # 6 samples: wet forecasts correctly score high, dry forecasts score low
+    samples = [
+        (85, True, True),
+        (80, True, False),
+        (75, False, True),
+        (15, False, False),
+        (20, False, True),
+        (10, False, False),
+    ]
+    for idx, (prob, rained, morning) in enumerate(samples):
+        t = now + datetime.timedelta(days=idx * 2)
+        await ledger.async_record(
+            _forecast(issued_pressure=1010.0, predicted_24h=1010.0, precip=prob),
+            t,
+            is_morning_solar=morning,
+        )
+        await ledger.async_verify(1010.0, None, t + datetime.timedelta(hours=25), rain=rained)
+
+    assert ledger.rain_climatology_rate == pytest.approx(0.333, abs=0.002)
+    assert ledger.rain_brier_skill_score is not None and ledger.rain_brier_skill_score > 0.0
+    assert ledger.rain_roc_auc == pytest.approx(1.0)
+    assert ledger.storm_csi == pytest.approx(0.667, abs=0.002)
+    assert ledger.storm_f1 == pytest.approx(0.8, abs=0.002)
+    assert ledger.morning_accuracy is not None
+    assert ledger.non_morning_accuracy is not None
+    assert 0.55 <= ledger.precip_scale <= 1.25
+
+    json_exp = ledger.export_data("json", metadata={"version": "2.5.2"})
+    assert json_exp["format"] == "json"
+    assert json_exp["metadata"]["version"] == "2.5.2"
+    assert len(json_exp["records"]) == 6
+
+    csv_exp = ledger.export_data("csv", metadata={"version": "2.5.2"})
+    assert csv_exp["format"] == "csv"
+    assert "# version: 2.5.2" in csv_exp["csv_content"]
+    assert "is_morning_solar" in csv_exp["csv_content"]
+    assert "precip_scale_used" in csv_exp["csv_content"]

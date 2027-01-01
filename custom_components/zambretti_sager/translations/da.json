@@ -16,7 +16,8 @@
           "falling_rapid_threshold": "Tærskel for hurtigt trykfald",
           "storm_precip_threshold": "Nedbørstærskel for stormvarsel",
           "frost_temp_threshold": "Temperaturtærskel for frostrisiko",
-          "fog_humidity_threshold": "Fugtighedstærskel for tågerisiko"
+          "fog_humidity_threshold": "Fugtighedstærskel for tågerisiko",
+          "cloud_sensor": "Skydække- / lyssensor (valgfri)"
         },
         "data_description": {
           "pressure_sensor": "Vælg din barometriske tryksensor",
@@ -30,7 +31,8 @@
           "falling_rapid_threshold": "Trykfald over 3 timer (hPa), der udløser advarslen om hurtigt fald",
           "storm_precip_threshold": "Nedbørssandsynlighed (%), hvorover der udsendes et stormvarsel",
           "frost_temp_threshold": "Temperatur (°C), hvorved eller hvorunder frostrisiko rapporteres",
-          "fog_humidity_threshold": "Relativ luftfugtighed (%), der kræves sammen med tågemodellen for tågeadvarsel"
+          "fog_humidity_threshold": "Relativ luftfugtighed (%), der kræves sammen med tågemodellen for tågeadvarsel",
+          "cloud_sensor": "Valgfri: skydække (%) eller dagslys-/indstrålingssensor til Sager himmeltilstand"
         }
       },
       "reconfigure": {
@@ -48,7 +50,8 @@
           "falling_rapid_threshold": "Tærskel for hurtigt trykfald",
           "storm_precip_threshold": "Nedbørstærskel for stormvarsel",
           "frost_temp_threshold": "Temperaturtærskel for frostrisiko",
-          "fog_humidity_threshold": "Fugtighedstærskel for tågerisiko"
+          "fog_humidity_threshold": "Fugtighedstærskel for tågerisiko",
+          "cloud_sensor": "Skydække- / lyssensor (valgfri)"
         },
         "data_description": {
           "pressure_sensor": "Vælg din barometriske tryksensor",
@@ -62,7 +65,8 @@
           "falling_rapid_threshold": "Trykfald over 3 timer (hPa), der udløser advarslen om hurtigt fald",
           "storm_precip_threshold": "Nedbørssandsynlighed (%), hvorover der udsendes et stormvarsel",
           "frost_temp_threshold": "Temperatur (°C), hvorved eller hvorunder frostrisiko rapporteres",
-          "fog_humidity_threshold": "Relativ luftfugtighed (%), der kræves sammen med tågemodellen for tågeadvarsel"
+          "fog_humidity_threshold": "Relativ luftfugtighed (%), der kræves sammen med tågemodellen for tågeadvarsel",
+          "cloud_sensor": "Valgfri: skydække (%) eller dagslys-/indstrålingssensor til Sager himmeltilstand"
         }
       }
     },
@@ -92,7 +96,8 @@
           "falling_rapid_threshold": "Tærskel for hurtigt trykfald",
           "storm_precip_threshold": "Nedbørstærskel for stormvarsel",
           "frost_temp_threshold": "Temperaturtærskel for frostrisiko",
-          "fog_humidity_threshold": "Fugtighedstærskel for tågerisiko"
+          "fog_humidity_threshold": "Fugtighedstærskel for tågerisiko",
+          "cloud_sensor": "Skydække- / lyssensor (valgfri)"
         },
         "data_description": {
           "pressure_sensor": "Vælg din barometriske tryksensor",
@@ -106,7 +111,8 @@
           "falling_rapid_threshold": "Trykfald over 3 timer (hPa), der udløser advarslen om hurtigt fald",
           "storm_precip_threshold": "Nedbørssandsynlighed (%), hvorover der udsendes et stormvarsel",
           "frost_temp_threshold": "Temperatur (°C), hvorved eller hvorunder frostrisiko rapporteres",
-          "fog_humidity_threshold": "Relativ luftfugtighed (%), der kræves sammen med tågemodellen for tågeadvarsel"
+          "fog_humidity_threshold": "Relativ luftfugtighed (%), der kræves sammen med tågemodellen for tågeadvarsel",
+          "cloud_sensor": "Valgfri: skydække (%) eller dagslys-/indstrålingssensor til Sager himmeltilstand"
         }
       }
     }
@@ -353,6 +359,30 @@
         "entry_id": {
           "name": "Konfigurationspost",
           "description": "Valgfri post. Nulstiller alle stationer hvis udeladt."
+        }
+      }
+    },
+    "export_ledger": {
+      "name": "Eksporter verificeringslog",
+      "description": "Eksporter gemte verificeringsposter og specifikationsmetadata som JSON eller CSV.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurationspost",
+          "description": "Valgfri post til eksport. Eksporterer alle stationer, hvis udeladt."
+        },
+        "format": {
+          "name": "Format",
+          "description": "Outputformat: json eller csv."
+        }
+      }
+    },
+    "get_synoptic_summary": {
+      "name": "Hent synoptisk oversigt",
+      "description": "Returner en struktureret JSON-oversigt med 24t trykforløb, vinddrejning og målinger.",
+      "fields": {
+        "entry_id": {
+          "name": "Konfigurationspost",
+          "description": "Valgfri post til forespørgsel. Returnerer alle stationer, hvis udeladt."
         }
       }
     }
