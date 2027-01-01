@@ -1376,6 +1376,8 @@ def calculate_extrapolations(
             latitude=latitude,
             seasonal_factor=seasonal_factor,
             wind_factor=wind_factor,
+            delta_6h=round(2.0 * rate_6, 2),
+            trend_r2=trend_r2,
         ),
         "stable",
     )
@@ -1392,6 +1394,8 @@ def calculate_extrapolations(
             latitude=latitude,
             seasonal_factor=seasonal_factor,
             wind_factor=wind_factor,
+            delta_6h=round(2.0 * rate_12, 2),
+            trend_r2=trend_r2,
         ),
         "stable",
     )
@@ -1410,6 +1414,8 @@ def calculate_extrapolations(
             latitude=latitude,
             seasonal_factor=seasonal_factor,
             wind_factor=wind_factor,
+            delta_6h=round(2.0 * rate_24, 2),
+            trend_r2=trend_r2,
         ),
         "stable",
     )

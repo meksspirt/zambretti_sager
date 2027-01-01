@@ -4,7 +4,7 @@ A **Home Assistant custom integration** that forecasts weather locally using the
 
 | | |
 |---|---|
-| **Version** | `2.6.0` |
+| **Version** | `2.6.1` |
 | **Domain** | `zambretti_sager` |
 | **Integration Type** | `service` (`iot_class: calculated`) |
 | **HACS** | ✅ Supported |

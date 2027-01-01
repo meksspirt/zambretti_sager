@@ -4,7 +4,7 @@ Current project status and development history.
 
 ---
 
-## Current status — `v2.6.0` ✅
+## Current status — `v2.6.1` ✅
 
 | Component | Status |
 |---|---|
@@ -80,6 +80,7 @@ Full changelog: [CHANGELOG.md](https://github.com/meksspirt/zambretti_sager/blob
 
 | Version | Date | Highlights |
 |---|---|---|
+| **2.6.1** | 2027-01-01 | Propagate `delta_6h` and `trend_r2` into `regression_state` and `+6h`/`+12h`/`+24h` horizon forecasts so sustained fronts stay in the falling/rising branch |
 | **2.6.0** | 2027-01-01 | Offline 5-factor Sager (`backing`/`veering`, sky proxy, `cloud_sensor`), S₂ tide, PDAS 12h-mean-temp MSLP, slow-front Zambretti + storm boost, `BSS`/`ROC AUC`/`CSI`/`F1`, `precip_scale`, `export_ledger`, `get_synoptic_summary`, Buys Ballot cyclone bearing |
 | **2.5.2** | 2026-12-26 | Added `weather_alerts.forecasts` category to `manifest.json` for HACS compliance |
 | **2.5.1** | 2026-12-16 | Weighted multi-horizon scoring (`+6h`/`+12h`/`+24h` + 12h rain), all-precipitation selector, trace filter, calmer `pressure_bias` |

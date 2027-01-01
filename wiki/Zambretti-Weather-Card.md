@@ -1,6 +1,6 @@
 # Zambretti Weather Card
 
-A built-in **Lovelace custom card** (`custom:zambretti-weather-card`, v2.6.0) bundled with the integration. In Storage mode it registers automatically under `/zambretti_sager_card/zambretti-weather-card.js?v=2.6.0` — no manual resource setup required.
+A built-in **Lovelace custom card** (`custom:zambretti-weather-card`, v2.6.1) bundled with the integration. In Storage mode it registers automatically under `/zambretti_sager_card/zambretti-weather-card.js?v=2.6.1` — no manual resource setup required.
 
 **Compiled bundles:**
 - `custom_components/zambretti_sager/frontend/zambretti-weather-card.js`

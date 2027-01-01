@@ -23,7 +23,7 @@ zambretti_sager/
 │   ├── history.py           # Rolling Pressure (25h), Wind (7h), and Temperature (12h) buffers & Recorder queries
 │   ├── icons.json           # State-based MDI icons
 │   ├── ledger.py            # Persistent weighted multi-horizon verification ledger & self-calibration
-│   ├── manifest.json        # Integration metadata (version 2.6.0, hassfest-ordered)
+│   ├── manifest.json        # Integration metadata (version 2.6.1, hassfest-ordered)
 │   ├── pressure_util.py     # Pressure unit normalization & PDAS geopotential MSLP formula
 │   ├── sensor.py            # 22 declarative sensors (15 primary + 7 diagnostic) + _unrecorded_attributes
 │   ├── services.yaml        # reset_calibration, export_ledger, get_synoptic_summary schemas
@@ -40,7 +40,7 @@ zambretti_sager/
 │   ├── zambretti-weather-card.src.js
 │   └── zambretti-weather-card-editor.src.js
 ├── scripts/                 # Translation & card i18n generators + locale_overlays/
-├── tests/                   # 201 pytest unit tests
+├── tests/                   # 203 pytest unit tests
 ├── .github/workflows/
 │   ├── hacs.yaml            # HACS validation
 │   ├── hassfest.yaml        # Home Assistant manifest/strings validation

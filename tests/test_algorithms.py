@@ -747,3 +747,31 @@ def test_sager_severity_mapping_and_edge_bands():
     assert calculate_consensus_forecast(
         "fine_weather", "sager_fair_no_change", "settled_fine", sager_completeness=0.5
     )[0] in ("fine_weather", "sager_fair_no_change")
+
+
+def test_extrapolations_preserve_sustained_front_trend():
+    """Verify +6h/+12h/+24h stay in the falling branch during sustained fronts."""
+    high_r2 = calculate_extrapolations(
+        p_now=1009.0,
+        p_3h=1011.0,
+        p_6h=1012.5,
+        p_12h=1014.5,
+        p_24h=1018.0,
+        trend_rate_3h=-1.2,
+        trend_r2=0.85,
+    )
+    for horizon in (6, 12, 24):
+        state = high_r2[horizon].forecast_state
+        assert state not in ("fairly_fine_showers_likely", "showery_bright_intervals")
+        assert zambretti_severity(state) >= 3
+
+    low_r2 = calculate_extrapolations(
+        p_now=1009.0,
+        p_3h=1011.0,
+        p_6h=1012.5,
+        p_12h=1014.5,
+        p_24h=1018.0,
+        trend_rate_3h=-1.2,
+        trend_r2=0.2,
+    )
+    assert zambretti_severity(low_r2[12].forecast_state) <= 2

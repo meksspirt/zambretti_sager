@@ -233,3 +233,27 @@ def test_forecast_engine_full_upgrade_fields():
     assert "low_latitude" in data.applicability_warnings
     assert "high_altitude" in data.applicability_warnings
     assert data.precip_scale == 0.9
+
+
+def test_forecast_engine_sustained_front_low_divergence():
+    """Verify regression_state receives delta_6h and trend_r2 during sustained fronts."""
+    now = datetime.datetime(2027, 1, 1, 12, 0, tzinfo=datetime.UTC)
+    obs = WeatherObservations(
+        p_now=1009.0,
+        p_3h=1011.0,
+        p_6h=1012.5,
+        p_12h=1014.5,
+        p_24h=1018.0,
+        humidity=85.0,
+        temperature=6.8,
+        temperature_available=True,
+        trend_rate_3h=-1.2,
+        trend_r2=0.85,
+        timestamp=now,
+    )
+    data = ForecastEngine.compute(obs)
+    assert data.model_divergence is not None
+    assert data.model_divergence <= 20
+    assert data.zambretti_6h not in ("fairly_fine_showers_likely", "showery_bright_intervals")
+    assert data.zambretti_12h not in ("fairly_fine_showers_likely", "showery_bright_intervals")
+    assert data.zambretti_24h not in ("fairly_fine_showers_likely", "showery_bright_intervals")

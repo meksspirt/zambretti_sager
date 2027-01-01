@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.6.1] - 2027-01-01
+
+### Bug Fixes
+- **Sustained-front trend propagation (`forecast_engine.py`, `algorithms.py`)**: Passed `delta_6h` and `trend_r2` into the regression model (`regression_state`) and propagated effective 6-hour changes (`round(2.0 * rate, 2)`) and `trend_r2` into `+6h`, `+12h`, and `+24h` Zambretti horizon calculations in `calculate_extrapolations()`. Prevents sustained falling/rising fronts from slipping into the steady Zambretti branch (e.g. predicting `Fairly Fine` / `Showery, Bright Intervals` during a `-9 hPa/24h` drop) and removes artificial `model_divergence` spikes.
+- Bumped bundled Lovelace card and editor version to `v2.6.1`.
+
 ## [2.6.0] - 2027-01-01
 
 ### Full Offline 5-Factor Sager, Barometric Physics, Scientific Ledger & Assist Tools

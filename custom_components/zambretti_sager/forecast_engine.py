@@ -236,6 +236,8 @@ class ForecastEngine:
                 latitude=obs.latitude,
                 seasonal_factor=obs.calibration_seasonal_factor,
                 wind_factor=obs.calibration_wind_factor,
+                delta_6h=delta_6h,
+                trend_r2=obs.trend_r2,
             )
             regression_state = ZAMBRETTI_MAPPING.get(regression_index, "stable")
 
